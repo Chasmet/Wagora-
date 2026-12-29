@@ -2,8 +2,14 @@ extends Control
 const WorldScript=preload("res://game/World.gd")
 const Chapters=preload("res://game/Chapters.gd")
 const Saves=preload("res://game/SaveStore.gd")
-const VERSION="0.3.5"
-const GAME_FRACTION=0.62
+const VERSION="0.4.0"
+const GAME_FRACTION=0.72
+const Adventure=preload("res://game/Adventure.gd")
+const UPGRADE_COSTS=[45,85,130]
+const UPGRADE_LABELS={"hull":"Blindage","boost":"Accélérateur","nim":"Énergie de Nim"}
+var play_fraction=GAME_FRACTION
+var upgrades={"hull":0,"boost":0,"nim":0}
+var boost_time=0.0
 const RELEASE_API="https://api.github.com/repos/Chasmet/Wagora-/releases/latest"
 const LOGO=preload("res://assets/ui/assets/WAGORA-Logo.png")
 const ART=preload("res://assets/ui/assets/WAGORA-Illustration-Accueil.png")
@@ -51,7 +57,7 @@ var ambient_ch=-1
 var update_req:HTTPRequest
 var latest_url=""
 var update_check_busy=false
-var settings={"stability_rev":0,"graphics":0,"fps":60,"adaptive":true,"effects":false,"assist":true,"vibrate":true,"music":70,"sfx":90,"auto_update":true,"lang":0}
+var settings={"stability_rev":0,"graphics":0,"fps":60,"adaptive":true,"effects":false,"assist":true,"vibrate":true,"music":70,"sfx":90,"auto_update":true,"lang":0,"dynamic_camera":true}
 var running=false
 var paused=false
 var mode_foot=false
@@ -274,6 +280,7 @@ func make_game()->void:
  render_image.stretch_mode=TextureRect.STRETCH_SCALE;render_image.mouse_filter=Control.MOUSE_FILTER_IGNORE
  game_view.add_child(render_image);render_image.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
  game_view.resized.connect(_resize_3d)
+ stack.resized.connect(_layout_game)
  dash=Cockpit.new();dash.low_overhead=safe_mobile;stack.add_child(dash)
  dash.anchor_top=GAME_FRACTION;dash.anchor_right=1;dash.anchor_bottom=1
  dash.jump_requested.connect(do_jump);dash.attack_requested.connect(attack);dash.interact_requested.connect(interact);dash.brake_requested.connect(brake_tap)
@@ -303,9 +310,17 @@ func _commit_render_size()->void:
  if not is_instance_valid(sub) or not is_instance_valid(game_view):return
  if game_view.size.x<10 or game_view.size.y<10:return
  var logical=game_view.size
- if safe_mobile:logical=Vector2(game_view.size.x,maxf(2.0,stack.size.y*GAME_FRACTION))
+ if safe_mobile:logical=Vector2(game_view.size.x,maxf(2.0,stack.size.y*play_fraction))
  var target=render_target_for(logical,float(get_window().size.x))
  if sub.size!=target:sub.size=target
+func _layout_game()->void:
+ if not is_instance_valid(game_view) or not is_instance_valid(dash) or stack.size.x<10:return
+ # Tall smartphone screens retain 72% of the height for the scene.
+ # The compact controls need slightly more space on shorter displays.
+ play_fraction=GAME_FRACTION if stack.size.y/stack.size.x>=2.0 else .68
+ dash.anchor_top=play_fraction
+ if not cinematic and phase=="drive":game_view.anchor_bottom=play_fraction
+ _resize_3d()
 func make_overlay()->void:
  overlay=ColorRect.new();stack.add_child(overlay);overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT);overlay.color=Color(0.015,0.07,0.09,0.86);overlay.hide()
 func open_modal(title:String)->VBoxContainer:
@@ -409,7 +424,8 @@ func apply_settings()->void:
   sub.msaa_3d=Viewport.MSAA_DISABLED if safe_mobile else Viewport.MSAA_4X if int(settings.graphics)<2 else Viewport.MSAA_2X if int(settings.graphics)==2 else Viewport.MSAA_DISABLED
   if RenderingServer.get_current_rendering_method()!="gl_compatibility":sub.screen_space_aa=Viewport.SCREEN_SPACE_AA_DISABLED if safe_mobile else Viewport.SCREEN_SPACE_AA_FXAA if int(settings.graphics)<2 else Viewport.SCREEN_SPACE_AA_DISABLED
   _resize_3d()
- if is_instance_valid(world):world.set_graphics(int(settings.graphics))
+ if is_instance_valid(world):
+  world.set_graphics(int(settings.graphics));world.dynamic_camera=bool(settings.dynamic_camera)
  if is_instance_valid(sequence) and settings.effects:sequence.hide()
  store_settings()
 func show_settings()->void:
@@ -424,8 +440,11 @@ func show_settings()->void:
  if not safe_mobile:fps.add_item("60 FPS",60)
  fps.selected=0 if safe_mobile or int(settings.fps)==30 else 1;row.add_child(fps)
  fps.item_selected.connect(func(i):settings.fps=fps.get_item_id(i);apply_settings())
- for pair in [["Résolution adaptative","adaptive"],["Effets réduits","effects"],["Conduite assistée","assist"],["Vibrations","vibrate"]]:
-  var cb=CheckButton.new();cb.text=pair[0];cb.button_pressed=bool(settings[pair[1]]);m.add_child(cb);cb.toggled.connect(func(on):settings[pair[1]]=on;store_settings())
+ for pair in [["Résolution adaptative","adaptive"],["Effets réduits","effects"],["Conduite assistée","assist"],["Caméra dynamique","dynamic_camera"],["Vibrations","vibrate"]]:
+  var cb=CheckButton.new();cb.text=pair[0];cb.button_pressed=bool(settings[pair[1]]);m.add_child(cb);cb.toggled.connect(func(on):
+   settings[pair[1]]=on
+   if pair[1]=="dynamic_camera" and is_instance_valid(world):world.dynamic_camera=on
+   store_settings())
  m.add_child(label("AUDIO",13,GOLD))
  for pair in [["Ambiance","music"],["Effets sonores","sfx"]]:
   row=hbox(m);l=label(pair[0]);l.custom_minimum_size.x=145;row.add_child(l);var sl=HSlider.new();sl.max_value=100;sl.value=float(settings[pair[1]]);sl.size_flags_horizontal=Control.SIZE_EXPAND_FILL;row.add_child(sl);sl.value_changed.connect(func(v):settings[pair[1]]=v;store_settings())
@@ -482,6 +501,7 @@ func show_pause()->void:
  m.add_child(button("Guide de conduite",guide))
  m.add_child(button("Carte du voyage",show_map))
  m.add_child(button("Sac  ·  %d pièces"%coins,show_bag))
+ m.add_child(button("Atelier de Sillage",show_workshop))
  if not at_finish() and not world.loop_clearance(d) and absf(world.bypass(d,junction_choice))<0.01:m.add_child(button("Remonter dans Sillage" if mode_foot else "Arrêter Sillage et descendre",toggle_foot))
  m.add_child(button("Réglages",show_settings))
  m.add_child(button("Sauvegarder et quitter",save_home))
@@ -496,7 +516,7 @@ func show_map()->void:
    for j in Route.SECTORS:m.add_child(label("       %s   %s"%["✓" if j<sector else "›" if j==sector else "·",Story.NAMES[i][j]],15,CREAM if j==sector else MUTED))
 func guide()->void:
  var m=open_modal("Piloter Sillage")
- for pair in [["Avancer","Sillage avance automatiquement. Le joystick reste facultatif pour choisir une voie. Nim choisit la meilleure si tu ne touches rien."],["Sauter","Appuie à quelques mètres des bandes jaunes. À grande vitesse, saute à 6 mètres."],["Freiner","Appuie sur Freiner avant un portique orange : Sillage ralentit et le franchit seul."],["Attaquer","Dès que Nim repère un ennemi, lance une impulsion violette."],["Agir","Une seule pression ouvre un signal. Les secteurs s’enchaînent automatiquement."],["Faire une pause","Touche le décor pour ouvrir la carte, le sac ou les réglages."]]:
+ for pair in [["Avancer","Sillage avance automatiquement. Les descentes accélèrent le wagon. Choisis une voie au joystick : verte pour réparer, dorée pour les trésors."],["Accélérateurs","Traverse les chevrons bleus pour gagner de la vitesse pendant 4 secondes. Freiner ou approcher un obstacle met fin à l’accélération."],["Voie dorée","Saute au-dessus de la barre dorée pour gagner 18 pièces supplémentaires."],["Atelier","Dans la pause, améliore le blindage, la durée de l’accélération et la régénération de Nim avec tes pièces."],["Sauter","Appuie à quelques mètres des bandes jaunes. À grande vitesse, saute à 6 mètres."],["Freiner","Appuie sur Freiner avant un portique orange : Sillage ralentit et le franchit seul."],["Attaquer","Dès que Nim repère un ennemi, lance une impulsion violette."],["Agir","Une seule pression ouvre un signal. Les secteurs s’enchaînent automatiquement."],["Faire une pause","Touche le décor pour ouvrir la carte, le sac ou les réglages."]]:
   m.add_child(label(pair[0],19,GOLD));m.add_child(label(pair[1],16))
  m.add_child(button("J’ai compris",close_modal,54,true))
 func show_bag()->void:
@@ -504,11 +524,35 @@ func show_bag()->void:
  m.add_child(label("%d pièces   ·   Coque %d %%   ·   Nim %d %%"%[coins,int(health),int(energy)],18,GOLD))
  var b=button("Réparer la coque  ·  5 pièces",repair)
  b.disabled=coins<5 or health>=100;m.add_child(b)
+ m.add_child(button("Atelier",show_workshop))
  m.add_child(button("Reprendre",close_modal))
 func repair()->void:
  if coins>=5 and health<100:coins-=5;health=minf(100,health+35);save_game();show_bag()
+func show_workshop()->void:
+ var m=open_modal("Atelier de Sillage")
+ m.add_child(label("Réserve : %d pièces"%coins,21,GOLD))
+ var effects={"hull":"Réduit de 10 % les dégâts par niveau (jusqu’à 30 %).","boost":"Prolonge l’accélération de 0,4 s par niveau.","nim":"Régénère 2 points d’énergie supplémentaires par seconde et par niveau."}
+ for key in ["hull","boost","nim"]:
+  var level:int=upgrades[key]
+  m.add_child(label("%s · %d/3"%[UPGRADE_LABELS[key],level],18,GOLD))
+  m.add_child(label(effects[key],14))
+  var cost:int=UPGRADE_COSTS[level] if level<3 else 0
+  var b=button("Améliorer · %d pièces"%cost if level<3 else "Niveau maximum",buy_upgrade.bind(key))
+  b.disabled=level>=3 or coins<cost;m.add_child(b)
+ m.add_child(button("Retour au sac",show_bag))
+ m.add_child(button("Reprendre",close_modal,52,true))
+func buy_upgrade(key:String)->void:
+ if not running or not paused or not is_instance_valid(world) or not upgrades.has(key):return
+ var level:int=int(upgrades[key])
+ if level>=3 or coins<UPGRADE_COSTS[level]:return
+ var cost:int=UPGRADE_COSTS[level]
+ coins-=cost;upgrades[key]=level+1
+ if not save_game():
+  upgrades[key]=level;coins+=cost
+  notify("Achat annulé : sauvegarde impossible.")
+ show_workshop()
 func toggle_foot()->void:
- speed=0.0;mode_foot=not mode_foot;foot_d=d;foot_side=1.36;world.camera_first=true
+ boost_time=0.0;speed=0.0;mode_foot=not mode_foot;foot_d=d;foot_side=1.36;world.camera_first=true
  close_modal();refresh_hud()
 func can_drive()->bool:
  return running and not paused and not cinematic and phase=="drive" and is_instance_valid(world)
@@ -517,9 +561,14 @@ func at_finish()->bool:
 func start_game(s:int,data:Dictionary,opening:bool=false)->void:
  slot=s;ch=int(data.get("chapter",0));sector=int(data.get("sector",0))
  coins=int(data.get("coins",0));health=float(data.get("health",100));energy=float(data.get("energy",100))
+ upgrades={"hull":0,"boost":0,"nim":0}
+ var stored=data.get("upgrades",{})
+ if stored is Dictionary:
+  for key in upgrades:upgrades[key]=clampi(int(stored.get(key,0)),0,3)
+ boost_time=0.0
  driving=float(data.get("driving",0));boss_stage=int(data.get("boss_stage",0));phase=data.get("phase","drive")
  if opening or data.is_empty():phase="flag"
- speed=float(data.get("entry_speed",0));cruise_active=true;brake_latch=false;nim_cooldown=8;mode_foot=false;running=false;finale=false;cinematic=false;paused=false;lock_modal=false
+ speed=clampf(float(data.get("entry_speed",0)),0.0,Adventure.BOOST_SPEED);cruise_active=true;brake_latch=false;nim_cooldown=8;mode_foot=false;running=false;finale=false;cinematic=false;paused=false;lock_modal=false
  beat=0;beat_ok=false;jump_timer=0;jump_value=0;pulse=0;toast_left=0;alert_left=0;next_save=7;loop_started=false
  dash.set_input_enabled(false);flag.hide();home.hide();overlay.hide();game_view.show();cut_panel.hide();alert_panel.hide();voice.stop()
  sub.render_target_update_mode=SubViewport.UPDATE_WHEN_VISIBLE
@@ -528,7 +577,7 @@ func start_game(s:int,data:Dictionary,opening:bool=false)->void:
  _dispose_council()
  if phase=="complete":
   running=true;show_council();return
- world=WorldScript.new();world.safe_mobile=safe_mobile;sub.add_child(world);world.create(ch,clampi(int(settings.graphics),0,3),sector)
+ world=WorldScript.new();world.safe_mobile=safe_mobile;world.dynamic_camera=bool(settings.dynamic_camera);sub.add_child(world);world.create(ch,clampi(int(settings.graphics),0,3),sector)
  _calculate_chapter_length()
  sequence=preload("res://game/Encounters.gd").new();world.add_child(sequence);sequence.prepare(world,ch,sector);sequence.warning.connect(banner)
  d=clampf(float(data.get("distance",Route.START)),Route.START,world.total-Route.STOP)
@@ -539,6 +588,7 @@ func start_game(s:int,data:Dictionary,opening:bool=false)->void:
     var rec=pair[0][int(id)];rec.done=true;rec.node.hide()
  for e in world.world_events:
   if not e.done and e.kind=="gate":d=minf(d,e.d-2.0)
+ world.adventure.restore(data,d)
  foot_d=d;world.camera_first=true;world.update_scene(d,0,0,false,world.bypass(d,junction_choice),0,d,2)
  _diag("world_built")
  apply_settings();running=true
@@ -570,12 +620,14 @@ func boss_remaining()->float:
 func advance_sector()->void:
  if sector>=7:return
  var v:float=maxf(5.0,speed)
- start_game(slot,{"chapter":ch,"sector":sector+1,"driving":driving,"coins":coins,"energy":energy,"health":minf(health+12,100),"entry_speed":v})
+ start_game(slot,{"chapter":ch,"sector":sector+1,"driving":driving,"coins":coins,"energy":energy,"health":minf(health+12,100),"entry_speed":v,"upgrades":upgrades.duplicate()})
  save_game();_diag("sector_saved")
  banner("Secteur %d/8 · %s"%[sector+1,Story.NAMES[ch][sector]],2.2)
 func save_game()->bool:
  if not running or not is_instance_valid(world):return false
- var state={"phase":phase,"chapter":ch,"sector":sector,"cleared":ch+int(phase in ["pending","complete"]),"distance":d,"driving":driving,"boss_stage":boss_stage,"coins":coins,"health":health,"energy":energy,"side":junction_choice,"fork_paid":fork_paid,"events":[],"collected":[]}
+ var state={"phase":phase,"chapter":ch,"sector":sector,"cleared":ch+int(phase in ["pending","complete"]),"distance":d,"driving":driving,"boss_stage":boss_stage,"coins":coins,"health":health,"energy":energy,"side":junction_choice,"fork_paid":fork_paid,"events":[],"collected":[],"upgrades":upgrades.duplicate(),"boost_pads":[],"gold_done":world.adventure.gold_done,"gold_armed":world.adventure.gold_armed}
+ for pad in world.adventure.pads:
+  if pad.done:state.boost_pads.append(pad.id)
  for pair in [[world.items,"collected"],[world.world_events,"events"]]:
   for i in pair[0].size():
    if pair[0][i].done:state[pair[1]].append(i)
@@ -590,7 +642,8 @@ func _announce(index:int,line:String)->void:
 func _after_flag()->void:
  if running and phase=="flag":begin_cut(false)
 func enter_drive()->void:
- phase="drive";cinematic=false;cut_panel.hide();game_view.anchor_bottom=GAME_FRACTION
+ phase="drive";cinematic=false;cut_panel.hide();game_view.anchor_bottom=play_fraction
+ _layout_game()
  dash.show();dash.set_input_enabled(true);world.camera_first=true;save_game()
  if d<5:banner(Story.LINES[ch][sector],4.8)
  refresh_hud()
@@ -607,7 +660,7 @@ func summary_screen()->void:
  m.add_child(button("Retour à l’accueil",save_home,52))
 func next_chapter()->void:
  if phase!="pending" or not lock_modal or sector!=7 or ch>=9 or not at_finish() or boss_stage!=3 or driving<300:return
- start_game(slot,{"chapter":ch+1,"coins":coins},true)
+ start_game(slot,{"chapter":ch+1,"coins":coins,"upgrades":upgrades.duplicate()},true)
 func make_cinematic_ui()->void:
  cut_panel=PanelContainer.new();stack.add_child(cut_panel);cut_panel.anchor_left=0.03;cut_panel.anchor_right=0.97;cut_panel.anchor_top=0.68;cut_panel.anchor_bottom=0.97
  cut_panel.add_theme_stylebox_override("panel",style(Color("#0a2028"),GOLD,10))
@@ -702,6 +755,8 @@ func interact()->void:
  e.done=true;coins+=4;health=minf(100,health+6);cruise_active=true
  notify("Passage ouvert · +4 pièces");save_game()
 func damage(points:int)->void:
+ points=maxi(1,roundi(points*(1.0-float(upgrades.hull)*.10)))
+ boost_time=0.0
  _diag("damage:"+str(points),false)
  health-=points;world.impact(0.87);sfx("impact")
  if settings.vibrate and OS.has_feature("android"):Input.vibrate_handheld(44)
@@ -720,7 +775,15 @@ func step_route(dt:float)->void:
  var throttle=1.0 if cruise_active else clampf(-dash.stick.y*1.24,0,1)
  if dash.stick.y< -0.22:cruise_active=true
  var e=first_event()
- var limit=Route.SPEED
+ # Slope-based speed with explicit caps for the next obstacle and loop.
+ var slope:float=clampf((world.position_at(d+3.0).y-world.position_at(d-3.0).y)/6.0,-.20,.20)
+ var cruise_limit:float=clampf(Route.SPEED-slope*12.0,11.0,15.5)
+ var limit:float=cruise_limit
+ var event_gap:float=INF if e.is_empty() else world.loop.physical(e.d)-world.loop.physical(d)
+ var limited:bool=brake or event_gap<30.0 or world.loop_clearance(d) or (d>=world.branch_start-20 and d<world.branch_start+24) or d>=world.total-68
+ if limited:boost_time=0.0
+ if boost_time>0.0:
+  limit=Adventure.BOOST_SPEED
  if not e.is_empty() and e.kind=="gate" and not world.loop.contains(d):
   limit=minf(limit,sqrt(maxf(0,24*(e.d-d-1.6))))
  if settings.assist and not e.is_empty() and e.kind=="jump" and e.d-d<19 and not e.armed:limit=minf(limit,10)
@@ -733,22 +796,48 @@ func step_route(dt:float)->void:
  if brake:
   var roll=3.45 if slow_zone else 0.0
   speed=move_toward(speed,roll,dt*16)
- elif throttle>0.12:speed=move_toward(speed,minf(limit,Route.SPEED*throttle),dt*8.6)
+ elif throttle>0.12:speed=move_toward(speed,limit*throttle,dt*(12.0 if boost_time>0 else 8.6))
  else:speed=move_toward(speed,0.0,dt*(3.4 if settings.assist else 1.8))
  world.brake_fx=brake;speed=minf(speed,limit)
  if world.loop.contains(d):
   # Les aimants maintiennent l’adhérence en haut de la boucle.
-  speed=maxf(speed,10.6);world.brake_fx=false
- d=minf(world.total-Route.STOP,world.loop.advance(d,dt*speed))
+  speed=clampf(speed,10.6,Route.SPEED);boost_time=0.0;world.brake_fx=false
+ # Longer treasure branch and shorter green branch share the same exit.
+ var factor:float=1.0
+ if d>=world.branch_start and d<world.branch_start+24 and junction_choice!=0:
+  var derivative:float=(world.bypass(d+.2,junction_choice)-world.bypass(d-.2,junction_choice))/.4
+  factor=1.0/sqrt(1.0+derivative*derivative)
+ d=minf(world.total-Route.STOP,world.loop.advance(d,dt*speed*factor))
  if not loop_started and world.loop.index>=0 and d>=world.loop.mid-24 and d<=world.loop.mid-12:
   loop_started=true;banner("Looping en vue   •   Aimants activés",1.65)
  if not e.is_empty() and e.kind=="gate" and d>=e.d-2:d=e.d-2;speed=0
  if d>old:driving+=minf(dt,(world.loop.physical(d)-world.loop.physical(old))/speed) if speed>0 else dt
- if not fork_paid and d>=world.branch_start-3 and junction_choice==0:junction_choice=1 if health<88 else -1
+ if not fork_paid and d>=world.branch_start-3 and junction_choice==0:junction_choice=1
  if not fork_paid and d>=world.branch_start:
   fork_paid=true
   if junction_choice==1:health=minf(health+28,100);banner("Voie verte   •   Coque réparée")
-  elif junction_choice==-1:coins+=12;banner("Voie dorée   •   +12 pièces")
+  elif junction_choice==-1:coins+=12;banner("Voie dorée   •   Saute sur le trésor",2.0)
+ var adv=world.adventure
+ if not adv.gold_done and d>=world.branch_start and d<=adv.gold_d+.30:
+  if junction_choice==-1 and jump_value>.40 and absf(adv.gold_d-d)<1.9:adv.gold_armed=true
+ if not adv.gold_done and d>=adv.gold_d-.12:
+  adv.gold_done=true;adv.gold.hide()
+  if junction_choice==-1:
+   if adv.gold_armed or jump_value>.32:
+    coins+=18;notify("Trésor secret !  +18 pièces");sfx("collect")
+   else:
+    damage(10);banner("Trésor manqué · Barre dorée")
+  save_game()
+ for pad in adv.pads:
+  if not pad.done and old<=pad.d and d>=pad.d:
+   pad.done=true;pad.node.hide()
+   if not limited and not brake and speed>3.0:
+    boost_time=Adventure.BOOST_DURATION+.4*float(upgrades.boost)
+    # First kick, then controlled acceleration to the capped speed.
+    speed=minf(Adventure.BOOST_SPEED,speed+2.3)
+    _diag("boost:"+str(pad.id),false)
+    banner("Accélération magnétique",1.3);sfx("pulse")
+   save_game()
  if not e.is_empty():
   var gap=world.loop.physical(e.d)-world.loop.physical(d)
   if e.kind=="attack" and gap>3 and gap<23 and nim_cooldown<=0 and energy>=27 and int(e.d/13+sector+ch)%3==0:
@@ -758,7 +847,7 @@ func step_route(dt:float)->void:
    e.warning=true
    match e.kind:
     "attack":banner("Embuscade   •   Attaque avec Nim",1.35)
-    "jump":banner("Obstacle   •   Prépare ton saut",1.22)
+    "jump":banner(str(e.get("obstacle_name","Obstacle"))+"   •   Prépare ton saut",1.50)
     "brake":banner("Ralentis sous 15 km/h",1.7)
     "gate":banner(gate_hint(e),2.3)
   if e.kind=="jump" and gap<1.6 and jump_value>0.45:e.armed=true
@@ -770,11 +859,12 @@ func step_route(dt:float)->void:
     world.burst(e.node.position,not settings.effects);speed*=0.35;damage(17+ch)
    else:coins+=2;notify("Bien joué !  +2 pièces")
  for it in world.items:
-  if not it.done and absf(d-float(it.d))<1.17:
+  if not it.done and old<=float(it.d)+1.17 and d>=float(it.d)-1.17:
    _diag("pickup:"+str(it.d),false)
    it.done=true;it.node.hide();it.node.process_mode=Node.PROCESS_MODE_DISABLED;coins+=it.value;sfx("collect")
    if it.value>1:energy=100;health=minf(100,health+8)
  if at_finish():
+  boost_time=0.0
   if sector<7:
    advance_sector()
   else:
@@ -802,7 +892,7 @@ func boss_step(dt:float)->void:
  if boss_stage<3:save_game();return
  if driving<300:
   # Reject inconsistent progress even if a save was truncated or edited.
-  start_game(slot,{"chapter":ch,"coins":coins},true)
+  start_game(slot,{"chapter":ch,"coins":coins,"upgrades":upgrades.duplicate()},true)
   return
  world.warp_ring.hide()
  if is_instance_valid(world.boss):world.boss.hide()
@@ -831,8 +921,13 @@ func refresh_hud()->void:
    if beat_ok:hint="Réussi ! Attends la prochaine attaque."
  elif d>=world.branch_start-31 and d<world.branch_start:
   objective="Bifurcation   ·   %d m"%ceili(world.branch_start-d)
-  hint="Nim choisit la voie · Joystick facultatif"
-  if junction_choice:hint="Voie verte   ·   Réparation" if junction_choice==1 else "Voie dorée   ·   Trésor"
+  hint="Gauche : réparation · Droite : trésor"
+  if junction_choice:hint="Voie verte   ·   Réparation" if junction_choice==1 else "Voie dorée   ·   Barre à sauter"
+ elif junction_choice==-1 and d>=world.branch_start and not world.adventure.gold_done:
+  var gap:float=world.adventure.gold_d-d
+  objective="Trésor secret · %d m"%maxi(0,ceili(gap))
+  action_index=0;actionable=gap<=maxf(2.0,speed*.77)
+  hint="Saute maintenant !" if actionable else "Prépare le saut · +18 pièces"
  elif world.loop.contains(d):
   objective="Looping   ·   "+Story.NAMES[ch][sector]
   hint="Le rail magnétique maintient Sillage sur la voie."
@@ -845,7 +940,7 @@ func refresh_hud()->void:
     objective="Signal fermé"+length;actionable=gap<=12
     hint=gate_hint(e) if actionable else "Approche du signal doré."
    "jump":
-    objective="Obstacle  ·  "+Route.WORDS[ch].capitalize()+length
+    objective=str(e.get("obstacle_name",Route.WORDS[ch].capitalize()))+length
     actionable=gap<=maxf(1.7,speed*0.77) and gap>=speed*0.1
     hint="Saute maintenant !" if actionable else "Prépare-toi à sauter à l’approche des bandes jaunes."
    "brake":
@@ -854,8 +949,16 @@ func refresh_hud()->void:
     else:hint="Appuie une fois sur Freiner."
    "attack":
     objective="Ennemi sur les rails"+length;hint="Touche Attaquer pour libérer la voie.";actionable=true
+ elif boost_time>0.0:
+  objective="Accélération · %.1f s"%boost_time
+  hint="Freine pour interrompre le boost."
+ else:
+  var pad:Dictionary=world.adventure.nearest_pad(d)
+  if not pad.is_empty() and pad.d-d<35.0:
+   objective="Accélérateur · %d m"%maxi(0,ceili(pad.d-d))
+   hint="Traverse les chevrons bleus."
  distance_to_boss=boss_remaining()
- dash.sync({"boss_km":distance_to_boss/1000.0,"hp":health,"energy":energy,"speed":speed*3.6,"coins":coins,"chapter":ch+1,"sector":sector+1,"title":Chapters.TITLES[ch],"objective":objective,"hint":hint,"action_ready":actionable,"action_index":action_index,"foot":mode_foot,"cooldown":pulse/0.65,"progress":clampf(1.0-distance_to_boss/maxf(1.0,chapter_length),0,1)})
+ dash.sync({"boss_km":distance_to_boss/1000.0,"hp":health,"energy":energy,"speed":speed*3.6,"coins":coins,"chapter":ch+1,"sector":sector+1,"title":Chapters.TITLES[ch],"objective":objective,"hint":hint,"action_ready":actionable,"action_index":action_index,"foot":mode_foot,"cooldown":pulse/0.65,"boost":boost_time,"progress":clampf(1.0-distance_to_boss/maxf(1.0,chapter_length),0,1)})
 func _process(dt:float)->void:
  if settings.auto_update and not qa_mode:
   update_clock+=dt
@@ -888,12 +991,13 @@ func _process(dt:float)->void:
  toast_left-=dt;alert_left-=dt
  if alert_left<=0:alert_panel.hide()
  pulse=maxf(0,pulse-dt);jump_timer=maxf(0,jump_timer-dt);jump_value=1.38*sin(PI*jump_timer/0.97)
- energy=minf(100,energy+dt*8)
+ energy=minf(100,energy+dt*(8+2*float(upgrades.nim)))
  nim_cooldown=maxf(0,nim_cooldown-dt)
  if mode_foot:
   foot_d=clampf(foot_d-dash.stick.y*dt*3.5,maxf(3,d-6),minf(world.total-15,d+6))
   foot_side=clampf(foot_side-dash.stick.x*dt*3.2,-2.0,2.0)
  elif not at_finish():
+  boost_time=maxf(0.0,boost_time-dt)
   var old_world=world
   step_route(dt)
   if not is_instance_valid(old_world) or old_world!=world:return
@@ -901,6 +1005,7 @@ func _process(dt:float)->void:
  else:advance_sector()
  if not can_drive():return
  if not mode_foot and not settings.effects:sequence.tick(d,dt)
+ world.boosting=boost_time>0.0
  world.update_scene(d,speed,dt,mode_foot,world.bypass(d,junction_choice),jump_value,foot_d,foot_side,bool(settings.effects))
  next_save-=dt
  if next_save<0:next_save=7;save_game()

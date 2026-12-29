@@ -91,10 +91,10 @@ func _gradient(palette:Array,stops:Array,radial:bool=false) -> GradientTexture2D
  return tex
 
 func _layout() -> void:
- _s = maxf(0.001,minf(size.x/NOMINAL_WIDTH,size.y/345.0))
+ _s = maxf(0.001,minf(size.x/NOMINAL_WIDTH,size.y/320.0))
  _height = size.y/_s
  _origin = Vector2((size.x - NOMINAL_WIDTH*_s)*0.5,0)
- _header = clampf(148.0+(_height-366.0)*0.07,144.0,158.0)
+ _header = clampf(148.0+(_height-366.0)*0.07,145.0,158.0)
  var available := maxf(174.0,_height-_header)
  var cy := _header + available*0.49
  _base = Vector2(129,cy)
@@ -332,7 +332,7 @@ func _status() -> void:
  if bool(_data.get("foot",false)):
   _text("À pied",Vector2(360,29),113,22,CREAM,true,HORIZONTAL_ALIGNMENT_CENTER)
  else:
-  _text(str(roundi(float(_data.get("speed",0.0)))),Vector2(362,28),58,30,CREAM,true,HORIZONTAL_ALIGNMENT_RIGHT)
+  _text(str(roundi(float(_data.get("speed",0.0)))),Vector2(362,28),58,30,MINT if float(_data.get("boost",0.0))>0 else CREAM,true,HORIZONTAL_ALIGNMENT_RIGHT)
   _text("km/h",Vector2(368,32),50,15,LIGHT,false)
  var coin:=Vector2(451,29)
  draw_circle(coin,12,Color("#99632c"),true,-1,true)

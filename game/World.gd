@@ -3,6 +3,12 @@ const Chapters=preload("res://game/Chapters.gd")
 const FaunaLife=preload("res://game/FaunaLife.gd")
 const Route=preload("res://game/Route.gd")
 const Biome=preload("res://game/Biome.gd")
+const Adventure=preload("res://game/Adventure.gd")
+var adventure
+var dynamic_camera=true
+var boosting=false
+var bank=0.0
+var rail_gaps:Dictionary={}
 var loop=preload("res://game/Loop.gd").new()
 var biome
 var sector=0
@@ -133,6 +139,7 @@ func create(ch:int,quality:int=0,zone:int=0)->void:
  setup_light();build_rails()
  biome=Biome.new();add_child(biome);biome.populate(self,chapter,sector,graphic_profile)
  spawn_entities()
+ adventure=Adventure.new();adventure.name="AventureRail";add_child(adventure);adventure.prepare(self)
  fauna=FaunaLife.new();fauna.name="FauneVivante";add_child(fauna);fauna.populate(self,chapter,total,graphic_profile)
  camera=Camera3D.new();camera.fov=61;camera.near=0.09;camera.far=460
  add_child(camera);camera.current=true
@@ -163,6 +170,17 @@ func build_rails()->void:
  segments=Route.layout(chapter,sector)
  total=float(segments[-1].start)+float(segments[-1].length)
  loop.prepare(segments,total,chapter,sector)
+ # Actual short breaks in straight track use the same old jump events.
+ # Do not change any positions, identifiers or saved rail coordinates.
+ for event in Route.events(chapter,sector,total):
+  if rail_gaps.size()>=1:break
+  if event.kind!="jump" or chapter not in [0,2,4,5,8] or (chapter==0 and sector==0):continue
+  if absf(event.d-total*.43)<38 or loop_clearance(event.d):continue
+  for i in range(1,segments.size()-1):
+   var seg:Dictionary=segments[i]
+   if seg.curve!=0:continue
+   if event.d-seg.start>=1.55 and seg.start+seg.length-event.d>=1.55:
+    rail_gaps[i]=float(event.d);break
  mile_index.resize(ceili(total)+2)
  for i in segments.size():
   var seg=segments[i]
@@ -173,6 +191,8 @@ func build_rails()->void:
   if loop.index>=0 and absi(i-loop.index)<=1:
    rail_nodes.append(null)
    continue
+  if rail_gaps.has(i):
+   rail_nodes.append(_broken_track(seg,rail_gaps[i]));continue
   var kind="Rail-Courbe" if seg.curve!=0 else "Rail-Rampe" if slope!=0 else "Rail-Droit"
   # Static rail pieces share meshes. Batch by track interval, kind and
   # orientation. Mirrored curves stay independent because negative-scale
@@ -230,6 +250,21 @@ func build_rails()->void:
  var cube=BoxMesh.new();cube.size=Vector3.ONE
  _branch_batch(cube,rail_mat,bypass_rails)
  _branch_batch(cube,timber,bypass_ties)
+func _broken_track(seg:Dictionary,gap:float)->Node3D:
+ var a=Node3D.new();scenery.add_child(a);a.position=seg.p;a.rotation=Vector3(-atan2(seg.slope,8.0),seg.angle,0);a.scale.z=sqrt(1.0+pow(seg.slope/8.0,2.0))
+ var t:float=gap-float(seg.start)
+ var mat=material(Color("#92aabd"),.4,.62)
+ var wood=material(Color("#80603e"),.83)
+ var orange=material(Color("#ffb75f"),.45,.1,1.1)
+ for interval in [Vector2(0,t-1.10),Vector2(t+1.10,8.0)]:
+  var length:float=interval.y-interval.x
+  for side in [-.63,.63]:
+   var beam_node=box_mesh(Vector3(.11,.15,length),mat);a.add_child(beam_node);beam_node.position=Vector3(side,.11,(interval.x+interval.y)*.5)
+   var end_light=box_mesh(Vector3(.22,.15,.22),orange);a.add_child(end_light);end_light.position=Vector3(side,.19,interval.y-.12 if interval.x==0 else interval.x+.12)
+  for step in ceili(length/.48):
+   var pos:float=interval.x+(step+.5)*length/ceili(length/.48)
+   var tie=box_mesh(Vector3(1.95,.13,.24),wood);a.add_child(tie);tie.position=Vector3(0,-.015,pos)
+ return a
 func _branch_batch(mesh:Mesh,mat:Material,transforms:Array[Transform3D])->void:
  var mm=MultiMesh.new();mm.transform_format=MultiMesh.TRANSFORM_3D;mm.mesh=mesh
  mm.instance_count=transforms.size()
@@ -286,7 +321,7 @@ func heading_at(d:float)->float:
 func right_at(d:float)->Vector3:return Vector3.RIGHT.rotated(Vector3.UP,heading_at(d))
 func bypass(d:float,side:int)->float:
  if d<branch_start or d>branch_start+24:return 0.0
- return sin((d-branch_start)/24.0*PI)*3.2*float(side)
+ return sin((d-branch_start)/24.0*PI)*(2.65 if side==1 else 4.10)*float(side)
 func ground_y(d:float,x:float)->float:
  if is_instance_valid(biome):return biome.terrain_height(self,d,x)
  return position_at(d).y-0.43
@@ -370,12 +405,10 @@ func spawn_entities()->void:
      e.actor=foe
     beacon(mark,"!",Color("#ff6460"),2.32)
    "jump":
-    var b=material(Color("#493431"),0.54,0.14)
-    for k in [-1,0,1]:
-     var c=box_mesh(Vector3(0.68,0.41,0.45),b);mark.add_child(c);c.position=Vector3(k*0.68,0.37,0)
-     for a in [-1,1]:
-      var tape=box_mesh(Vector3(0.085,0.39,0.47),material(Color("#ffbc53"),0.45,0.1,0.85));mark.add_child(tape);tape.position=c.position+Vector3(a*0.13,0,0);tape.rotation.z=-0.42
-    beacon(mark,"▲",Color("#60ffd1"),1.42)
+    if float(e.d) in rail_gaps.values():
+     e["obstacle_name"]="Rail brisé"
+     beacon(mark,"▲",Color("#ffb864"),1.50)
+    else:Adventure.make_obstacle(self,mark,e,chapter,sector)
    "brake":
     signal_posts(mark,Color("#ff864b"));beacon(mark,"15",Color("#ff9757"),2.48)
    "gate":
@@ -387,7 +420,7 @@ func spawn_entities()->void:
  fork=Node3D.new();scenery.add_child(fork);fork.position=position_at(branch_start+2);fork.rotation.y=heading_at(branch_start+2)
  for sign_dir in [1,-1]:
   var stem=Node3D.new();fork.add_child(stem);stem.position=Vector3(sign_dir*2.2,0,0)
-  beacon(stem,"+" if sign_dir==1 else "◆",Color("#59f3bf") if sign_dir==1 else Color("#ffca4f"),2.5)
+  beacon(stem,"+" if sign_dir==1 else "◆+",Color("#59f3bf") if sign_dir==1 else Color("#ffca4f"),2.5)
   fork_signs.append(stem)
  arch=Node3D.new();scenery.add_child(arch)
  arch.position=position_at(total-16);arch.rotation.y=heading_at(total-16)
@@ -481,7 +514,9 @@ func update_scene(d:float,v:float,dt:float,on_foot:bool,offset:float,jump:float,
  if absf(offset)>0.01:
   ahead+=right_at(d)*(bypass(d+1.25,signi(roundi(offset*200)))-bypass(d-1.25,signi(roundi(offset*200))))
  wagon.rotation=Vector3(-atan2(ahead.y,Vector2(ahead.x,ahead.z).length()),atan2(ahead.x,ahead.z),0.0)
- wagon.rotation.z=lerpf(wagon.rotation.z,-sin(time*2.4)*minf(v*0.0015,0.02),minf(dt*4,1))
+ var lean:float=clampf(-wrapf(heading_at(d+3.0)-heading_at(d-3.0),-PI,PI)*v*.017,-.22,.22)
+ bank=lerpf(bank,lean,minf(dt*5,1.0))
+ wagon.rotation.z=bank+sin(time*2.4)*minf(v*.0015,.025)
  var inverted=loop.contains(d)
  if inverted:
   wagon.basis=loop.frame(d)
@@ -573,11 +608,14 @@ func update_scene(d:float,v:float,dt:float,on_foot:bool,offset:float,jump:float,
 
  var vd=foot_d if on_foot else d
  cull(vd);biome.tick(dt,vd)
+ if is_instance_valid(adventure):adventure.tick(vd)
+ for obstacle in world_events:
+  if obstacle.kind=="jump" and not obstacle.done and obstacle.node.visible:Adventure.animate_obstacle(obstacle,float(obstacle.d)-vd,chapter)
  for en in world_events:
   if en.done or not en.node.visible or not en.has("actor"):continue
   var ed=float(en.d)-vd
   var foe:Node3D=en.actor
-  foe.position.x=sin(time*2.1+en.d)*clampf((ed-2)/18.0,0.0,1.0)*1.3
+  foe.position.x=float(en.side)*2.5*smoothstep(8.0,31.0,ed)+sin(time*2.1+en.d)*clampf((ed-2)/18.0,0.0,1.0)*.36
   foe.position.z=sin(time*1.6)*0.25
   play_animation(foe,"Attack" if ed<7 else "Alert" if ed<24 else "Patrol")
  for it in items:
@@ -601,7 +639,9 @@ func update_scene(d:float,v:float,dt:float,on_foot:bool,offset:float,jump:float,
   var frame=wagon.basis
   camera.position=focus+frame*Vector3(0,2.52,-5.24)
   camera.look_at(focus+frame*Vector3(0,0.89,2.1),frame.y)
- var target_fov=65.0 if inverted else 59.0+v*0.32
+ if dynamic_camera and not inverted and not on_foot and not reduced:
+  camera.rotate_object_local(Vector3(0,0,1),bank*.20)
+ var target_fov=65.0 if inverted else 59.0+v*.32+(5.0 if boosting and dynamic_camera and not reduced else 0.0)
  camera.fov=lerpf(camera.fov,target_fov,minf(1,dt*3))
  for i in range(opened_signals.size()-1,-1,-1):
   if time>opened_signals[i].until:

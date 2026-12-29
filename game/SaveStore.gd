@@ -8,6 +8,15 @@ static func valid(data:Dictionary)->bool:
   if typeof(data.get(field)) not in [TYPE_INT,TYPE_FLOAT]:return false
  for field in ["events","collected"]:
   if not data.get(field) is Array:return false
+ if data.has("boost_pads"):
+  if not data.boost_pads is Array:return false
+  for id in data.boost_pads:
+   if typeof(id) not in [TYPE_INT,TYPE_FLOAT] or float(id)<0 or float(id)>1 or int(id)!=float(id):return false
+ if data.has("upgrades"):
+  if not data.upgrades is Dictionary:return false
+  for key in ["hull","boost","nim"]:
+   var level=data.upgrades.get(key,0)
+   if typeof(level) not in [TYPE_INT,TYPE_FLOAT] or float(level)<0 or float(level)>3 or int(level)!=float(level):return false
  var c=int(data.chapter)
  var s=int(data.sector)
  var b=int(data.boss_stage)
