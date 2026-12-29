@@ -1,0 +1,226 @@
+{
+  "date": "2026-12-29",
+  "version": "1.0",
+  "resources": [
+    {
+      "file": "assets/glb/enemies/WAGORA-Ennemi-01-Ronceur-Verrebois-animated.glb",
+      "nom": "Ronceur de Verrebois",
+      "type": "enemy",
+      "chapitre": 1,
+      "monde": "Le Premier Sillage",
+      "usage": "Hexapode mécanique des rails",
+      "os": 17,
+      "triangles": 6764,
+      "animations": [
+        "Idle",
+        "Patrol",
+        "Run",
+        "Alert",
+        "Attack",
+        "Hit",
+        "Defeat",
+        "Recover"
+      ],
+      "bytes": 492164,
+      "sha256": "24ed5c1ceade26b070295798a91646d939cff156425c9814ad0fe928ec3c4c5a"
+    },
+    {
+      "file": "assets/glb/enemies/WAGORA-Ennemi-02-Griffe-Mousse-animated.glb",
+      "nom": "Griffe-Mousse",
+      "type": "enemy",
+      "chapitre": 2,
+      "monde": "La Forêt des Géants",
+      "usage": "Créature territoriale",
+      "os": 14,
+      "triangles": 5144,
+      "animations": [
+        "Idle",
+        "Patrol",
+        "Run",
+        "Alert",
+        "Attack",
+        "Hit",
+        "Defeat",
+        "Recover"
+      ],
+      "bytes": 369480,
+      "sha256": "fcc0d4f552b339002075246c40d44219bbee66f04904ebfd842dbc5ad5253a6a"
+    },
+    {
+      "file": "assets/glb/enemies/WAGORA-Ennemi-03-Scarabee-Quartz-animated.glb",
+      "nom": "Scarabée de Quartz",
+      "type": "enemy",
+      "chapitre": 3,
+      "monde": "Les Mines aux Échos",
+      "usage": "Crabe minéral à pinces",
+      "os": 17,
+      "triangles": 5680,
+      "animations": [
+        "Idle",
+        "Patrol",
+        "Run",
+        "Alert",
+        "Attack",
+        "Hit",
+        "Defeat",
+        "Recover"
+      ],
+      "bytes": 425232,
+      "sha256": "5d4f57b9f06b9f802a332ab9f637e03d50012dec970003559999c5c1a56b1127"
+    },
+    {
+      "file": "assets/glb/enemies/WAGORA-Ennemi-04-Cendrik-Braise-animated.glb",
+      "nom": "Cendrik de Braise",
+      "type": "enemy",
+      "chapitre": 4,
+      "monde": "La Mer de Cendres",
+      "usage": "Lézard volcanique",
+      "os": 14,
+      "triangles": 5036,
+      "animations": [
+        "Idle",
+        "Patrol",
+        "Run",
+        "Alert",
+        "Attack",
+        "Hit",
+        "Defeat",
+        "Recover"
+      ],
+      "bytes": 351716,
+      "sha256": "5ab71bb9376f6b2c8e7f988a60a2f0c6f7a504e9226e2059643f9c1d91815de0"
+    },
+    {
+      "file": "assets/glb/enemies/WAGORA-Ennemi-05-Poisson-Opale-animated.glb",
+      "nom": "Poisson d’Opale",
+      "type": "enemy",
+      "chapitre": 5,
+      "monde": "Les Îles de Verre",
+      "usage": "Prédateur aquatique",
+      "os": 8,
+      "triangles": 4300,
+      "animations": [
+        "Idle",
+        "Patrol",
+        "Run",
+        "Alert",
+        "Attack",
+        "Hit",
+        "Defeat",
+        "Recover"
+      ],
+      "bytes": 268528,
+      "sha256": "4e4fbdd7a761eaeefe260029a55a6a413afee34f9e3caeac8896352348857cac"
+    },
+    {
+      "file": "assets/glb/enemies/WAGORA-Ennemi-06-Givreloup-animated.glb",
+      "nom": "Givreloup",
+      "type": "enemy",
+      "chapitre": 6,
+      "monde": "Les Montagnes du Souffle",
+      "usage": "Prédateur de montagne",
+      "os": 14,
+      "triangles": 5116,
+      "animations": [
+        "Idle",
+        "Patrol",
+        "Run",
+        "Alert",
+        "Attack",
+        "Hit",
+        "Defeat",
+        "Recover"
+      ],
+      "bytes": 364908,
+      "sha256": "e18e74c60ab08fe6a5aec32a47e9d4c1dffb9e1b79632c00fac69eaaf8581e24"
+    },
+    {
+      "file": "assets/glb/enemies/WAGORA-Ennemi-07-Aerionne-Sentinelle-animated.glb",
+      "nom": "Aérionne sentinelle",
+      "type": "enemy",
+      "chapitre": 7,
+      "monde": "La Cité Suspendue",
+      "usage": "Drone volant à rotors",
+      "os": 8,
+      "triangles": 3276,
+      "animations": [
+        "Idle",
+        "Patrol",
+        "Run",
+        "Alert",
+        "Attack",
+        "Hit",
+        "Defeat",
+        "Recover"
+      ],
+      "bytes": 285004,
+      "sha256": "0a1f0a9b2a3a9052959de08ab1d0c0710cb5ed67f3a847161444e3545c2aa8ec"
+    },
+    {
+      "file": "assets/glb/enemies/WAGORA-Ennemi-08-Veilleur-Forge-animated.glb",
+      "nom": "Veilleur de Forge",
+      "type": "enemy",
+      "chapitre": 8,
+      "monde": "La Fabrique du Silence",
+      "usage": "Automate bipède",
+      "os": 11,
+      "triangles": 4956,
+      "animations": [
+        "Idle",
+        "Patrol",
+        "Run",
+        "Alert",
+        "Attack",
+        "Hit",
+        "Defeat",
+        "Recover"
+      ],
+      "bytes": 342876,
+      "sha256": "0edaded2587c72e05e496c6dcfe01d71e721c9feeb59bb7c2dcb91b54ae38d72"
+    },
+    {
+      "file": "assets/glb/enemies/WAGORA-Ennemi-09-Ombre-Nacree-animated.glb",
+      "nom": "Ombre nacrée",
+      "type": "enemy",
+      "chapitre": 9,
+      "monde": "La Route Perdue",
+      "usage": "Créature ailée spectrale",
+      "os": 11,
+      "triangles": 2864,
+      "animations": [
+        "Idle",
+        "Patrol",
+        "Run",
+        "Alert",
+        "Attack",
+        "Hit",
+        "Defeat",
+        "Recover"
+      ],
+      "bytes": 253388,
+      "sha256": "84c3beee1102a35022506656121fd4611542f002d510cb41e5572cee1fe78a58"
+    },
+    {
+      "file": "assets/glb/enemies/WAGORA-Ennemi-10-Eclat-Renaissance-animated.glb",
+      "nom": "Éclat de Renaissance",
+      "type": "enemy",
+      "chapitre": 10,
+      "monde": "Au-delà de l’horizon",
+      "usage": "Drone orbital à anneaux",
+      "os": 7,
+      "triangles": 2940,
+      "animations": [
+        "Idle",
+        "Patrol",
+        "Run",
+        "Alert",
+        "Attack",
+        "Hit",
+        "Defeat",
+        "Recover"
+      ],
+      "bytes": 200508,
+      "sha256": "c72da39740e1f514080e476f801e3503d9b1f16fcba92e2a86bff7d57629381b"
+    }
+  ]
+}

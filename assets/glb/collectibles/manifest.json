@@ -1,0 +1,177 @@
+{
+  "date": "2026-12-29",
+  "version": "1.0",
+  "resources": [
+    {
+      "file": "assets/glb/collectibles/WAGORA-Objet-01-Piece-des-Voies-animated.glb",
+      "nom": "Pièce des Voies",
+      "type": "pickup",
+      "chapitre": null,
+      "monde": null,
+      "usage": "Monnaie courante",
+      "os": 2,
+      "triangles": 4596,
+      "animations": [
+        "Idle",
+        "Spawn",
+        "Collect"
+      ],
+      "bytes": 454712,
+      "sha256": "0331953283479b06b5e7af65b8e96848c2661f99a2f7704091d8f24b342f11e6"
+    },
+    {
+      "file": "assets/glb/collectibles/WAGORA-Objet-02-Cadeau-du-Sillage-animated.glb",
+      "nom": "Cadeau du Sillage",
+      "type": "pickup",
+      "chapitre": null,
+      "monde": null,
+      "usage": "Récompense surprise",
+      "os": 3,
+      "triangles": 1632,
+      "animations": [
+        "Idle",
+        "Spawn",
+        "Collect"
+      ],
+      "bytes": 141124,
+      "sha256": "d89c19c197e6ebb45799cb9b8f35b4813e2da86901b498b615f087408db43df4"
+    },
+    {
+      "file": "assets/glb/collectibles/WAGORA-Objet-03-Coeur-Orvin-animated.glb",
+      "nom": "Cœur Orvin",
+      "type": "pickup",
+      "chapitre": null,
+      "monde": null,
+      "usage": "Restauration de vie",
+      "os": 2,
+      "triangles": 796,
+      "animations": [
+        "Idle",
+        "Spawn",
+        "Collect"
+      ],
+      "bytes": 75072,
+      "sha256": "69a62498c44653968ad19406fc10ce8e5712cdeb11b623186005dde7650d303c"
+    },
+    {
+      "file": "assets/glb/collectibles/WAGORA-Objet-04-Prisme-Nim-animated.glb",
+      "nom": "Prisme de Nim",
+      "type": "pickup",
+      "chapitre": null,
+      "monde": null,
+      "usage": "Recharge énergie",
+      "os": 3,
+      "triangles": 372,
+      "animations": [
+        "Idle",
+        "Spawn",
+        "Collect"
+      ],
+      "bytes": 40504,
+      "sha256": "3e6345faa75230c882adf9d759e6bd6c173fe865bd727b15aa420c9d0a90a38c"
+    },
+    {
+      "file": "assets/glb/collectibles/WAGORA-Objet-05-Cle-de-Gare-animated.glb",
+      "nom": "Clé de gare",
+      "type": "pickup",
+      "chapitre": null,
+      "monde": null,
+      "usage": "Ouverture de passage",
+      "os": 2,
+      "triangles": 568,
+      "animations": [
+        "Idle",
+        "Spawn",
+        "Collect"
+      ],
+      "bytes": 53616,
+      "sha256": "3fa441733847d1d44361af91540e2b816e50a8d87da0de8ad9d4dc3b8e605257"
+    },
+    {
+      "file": "assets/glb/collectibles/WAGORA-Objet-06-Engrenage-Ancien-animated.glb",
+      "nom": "Engrenage ancien",
+      "type": "pickup",
+      "chapitre": null,
+      "monde": null,
+      "usage": "Amélioration wagon",
+      "os": 2,
+      "triangles": 2036,
+      "animations": [
+        "Idle",
+        "Spawn",
+        "Collect"
+      ],
+      "bytes": 171720,
+      "sha256": "68e65bcb6747917132b3bb1d4bcce29ca9e3ba68edb07e2c8dc2d9985b668e43"
+    },
+    {
+      "file": "assets/glb/collectibles/WAGORA-Objet-07-Cristal-Echo-animated.glb",
+      "nom": "Cristal d’Écho",
+      "type": "pickup",
+      "chapitre": null,
+      "monde": null,
+      "usage": "Ressource rare",
+      "os": 2,
+      "triangles": 176,
+      "animations": [
+        "Idle",
+        "Spawn",
+        "Collect"
+      ],
+      "bytes": 39016,
+      "sha256": "6cc48169ecfa312a9027e8694a230bdf69710e68d6ef95a5fedbfcf3e28b6066"
+    },
+    {
+      "file": "assets/glb/collectibles/WAGORA-Objet-08-Coffre-des-Voies-animated.glb",
+      "nom": "Coffre des Voies",
+      "type": "pickup",
+      "chapitre": null,
+      "monde": null,
+      "usage": "Butin / récompense",
+      "os": 3,
+      "triangles": 1732,
+      "animations": [
+        "Idle",
+        "Spawn",
+        "Collect",
+        "Open"
+      ],
+      "bytes": 144644,
+      "sha256": "677609db0af46869ec6e243376a2a1007fcd23e0893271adf1ac9c0eb97f3bb8"
+    },
+    {
+      "file": "assets/glb/collectibles/WAGORA-Objet-09-Carte-Fragmente-animated.glb",
+      "nom": "Carte fragmentée",
+      "type": "pickup",
+      "chapitre": null,
+      "monde": null,
+      "usage": "Découverte de route",
+      "os": 2,
+      "triangles": 2436,
+      "animations": [
+        "Idle",
+        "Spawn",
+        "Collect"
+      ],
+      "bytes": 126240,
+      "sha256": "51d07aa1a054c35617f6cd698297a0e00214541fa37f4aee7f8c93ceda48ba58"
+    },
+    {
+      "file": "assets/glb/collectibles/WAGORA-Objet-10-Relique-Horizon-animated.glb",
+      "nom": "Relique de l’Horizon",
+      "type": "pickup",
+      "chapitre": null,
+      "monde": null,
+      "usage": "Objet de quête rare",
+      "os": 4,
+      "triangles": 680,
+      "animations": [
+        "Idle",
+        "Spawn",
+        "Collect"
+      ],
+      "bytes": 57872,
+      "sha256": "5cc34eebf29c5e8647b6efb17f7b3edd5e41b7537684768328a34deac084c947"
+    }
+  ]
+}

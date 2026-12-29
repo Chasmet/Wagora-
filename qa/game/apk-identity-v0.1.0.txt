@@ -1,0 +1,8 @@
+package: name='com.sync30.wagora' versionCode='1' versionName='0.1.0' platformBuildVersionName='16' platformBuildVersionCode='36' compileSdkVersion='36' compileSdkVersionCodename='16'
+minSdkVersion:'24'
+targetSdkVersion:'36'
+application-label:'WAGORA'
+native-code: 'arm64-v8a'
+APK SHA256: 466a6071ed3bed5473e5c14becff30da8e76de37a5747292fca6c4f1725897c8
+ZIP CRC: OK
+zipalign 16K: OK

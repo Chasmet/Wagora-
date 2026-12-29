@@ -1,0 +1,57 @@
+[
+  {
+    "id": "WGR_ORBITAL_ELYTRON_EXTERIOR_001",
+    "file": "WAGORA-Elytron-Exterieur-animated.glb",
+    "bytes": 6309044,
+    "sha256": "11ec597ff47fa3fd53dbc5b1ce829abfe292b992888b5aca55acce32d956a38d",
+    "triangles": 105652,
+    "nodes": 82,
+    "animations": [
+      "Docking_Gates",
+      "Drive_Pulse",
+      "Gravity_Ring_Rotation",
+      "Sensor_Sweep"
+    ],
+    "sockets": [
+      "Socket_Camera_Approach",
+      "Socket_Camera_Exterior",
+      "Socket_Docking_Port",
+      "Socket_Docking_Starboard",
+      "Socket_Engine_Audio",
+      "Socket_Interior_Centre"
+    ],
+    "scale": "1 unit = 1 m",
+    "status": "Godot 4.8 import and motion tested; not Android profiled"
+  },
+  {
+    "id": "WGR_ORBITAL_ELYTRON_COUNCIL_ROOM_001",
+    "file": "WAGORA-Elytron-Salle-du-Conseil-animated.glb",
+    "bytes": 2928584,
+    "sha256": "ff897f38914d2556982b8759eccb7bbeb7011003037a9968b0567e268f566c4a",
+    "triangles": 57144,
+    "nodes": 138,
+    "animations": [
+      "Chamber_Doors",
+      "Renaissance_Hologram"
+    ],
+    "sockets": [
+      "Socket_Camera_Establish",
+      "Socket_Camera_Panorama",
+      "Socket_Camera_Veyran",
+      "Socket_Doyen_Dorian_Vale",
+      "Socket_Doyen_Malken",
+      "Socket_Doyen_Odran",
+      "Socket_Doyen_Sareth",
+      "Socket_Doyen_Veyran",
+      "Socket_Earth_View",
+      "Socket_Exit",
+      "Socket_Seat_Dorian_Vale",
+      "Socket_Seat_Malken",
+      "Socket_Seat_Odran",
+      "Socket_Seat_Sareth",
+      "Socket_Seat_Veyran"
+    ],
+    "scale": "1 unit = 1 m",
+    "status": "Godot 4.8 import and motion tested; not Android profiled"
+  }
+]

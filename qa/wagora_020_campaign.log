@@ -1,0 +1,14 @@
+Godot Engine v4.8.stable.official.6b1d9928d - https://godotengine.org
+
+CH01 8/8 452.5s  phase=pending hp=100.0
+CH02 8/8 474.2s  phase=pending hp=100.0
+CH03 8/8 477.0s  phase=pending hp=100.0
+CH04 8/8 496.8s  phase=pending hp=100.0
+CH05 8/8 511.6s  phase=pending hp=100.0
+CH06 8/8 532.7s  phase=pending hp=100.0
+CH07 8/8 541.1s  phase=pending hp=100.0
+CH08 8/8 562.4s  phase=pending hp=100.0
+CH09 8/8 579.8s  phase=pending hp=100.0
+CH10 8/8 595.7s  phase=complete hp=100.0
+Loops 30 sequences 35
+QA_020 total_errors=0 speed=13.5 cues=[0, 1, 2, 3, 4, 5, 6, 7, 8, 9]

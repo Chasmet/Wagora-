@@ -1,0 +1,11 @@
+# 0.3.0 — Pilotage fluide
+- 70 transitions automatiques de secteurs, aucun changement de chapitre avant le gardien.
+- Les signaux se franchissent après une pression sur Agir, sans frein ni joystick.
+- Freiner une fois devant le portique orange permet de le franchir automatiquement.
+- Radar métrique du gardien basé sur les longueurs des huit secteurs, loopings compris.
+- Nim : éclaireur, inspection, flanc gauche/droite, arrière, repos, retour, interception.
+- Kovi : pose, regard, inclinaison dans les virages, saut, réaction aux impacts, interaction.
+- Rendu 3D à résolution native indépendante du HUD, MSAA et adaptation réversible.
+- Détails du sol et falaises, éclairage, brume, dix ambiances originales.
+- Canal : https://api.github.com/repos/Chasmet/Wagora-/releases/latest
+- Android com.sync30.wagora versionCode 5 ; certificat d'origine requis. Installation Android confirmée par le joueur.

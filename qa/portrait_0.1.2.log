@@ -1,0 +1,20 @@
+Godot Engine v4.8.stable.official.6b1d9928d - https://godotengine.org
+
+QA: HOME, 10 save slots, renderer=gl_compatibility
+PORTRAIT_PASS requested=(540, 960) viewport=(540.0, 960.0) dashboard=(540.0, 393.6) minimum=(320.0, 338.0) controls=11 accel=[P: (404.0, 723.4), S: (124.0, 87.0)] agir=[P: (273.0, 815.4), S: (124.0, 88.0)]
+PORTRAIT_PASS requested=(540, 1080) viewport=(540.0, 1080.0) dashboard=(540.0, 442.8) minimum=(320.0, 338.0) controls=11 accel=[P: (404.0, 794.2), S: (124.0, 112.0)] agir=[P: (273.0, 911.2), S: (124.0, 112.0)]
+PORTRAIT_PASS requested=(540, 1200) viewport=(540.0, 1200.0) dashboard=(540.0, 492.0001) minimum=(320.0, 338.0) controls=11 accel=[P: (404.0, 864.9999), S: (124.0, 137.0)] agir=[P: (273.0, 1007.0), S: (124.0, 137.0)]
+PORTRAIT_PASS requested=(540, 1260) viewport=(540.0, 1260.0) dashboard=(540.0, 516.6) minimum=(320.0, 338.0) controls=11 accel=[P: (404.0, 900.4), S: (124.0, 149.0)] agir=[P: (273.0, 1054.4), S: (124.0, 149.0)]
+TOUCH_RELAY_PASS distance=3 item_bounds=(0.38, 0.38, 0.111379) fauna_children=20
+CH01: 379.7 m, 48 segments, 36 pièces/cadeaux, 6 ennemis, boss OK.
+CH02: 395.7 m, 50 segments, 36 pièces/cadeaux, 6 ennemis, boss OK.
+CH03: 411.2 m, 52 segments, 36 pièces/cadeaux, 6 ennemis, boss OK.
+CH04: 427.2 m, 54 segments, 36 pièces/cadeaux, 6 ennemis, boss OK.
+CH05: 442.6 m, 56 segments, 36 pièces/cadeaux, 6 ennemis, boss OK.
+CH06: 458.6 m, 58 segments, 36 pièces/cadeaux, 6 ennemis, boss OK.
+CH07: 474.6 m, 60 segments, 36 pièces/cadeaux, 6 ennemis, boss OK.
+CH08: 490.6 m, 62 segments, 36 pièces/cadeaux, 6 ennemis, boss OK.
+CH09: 506.1 m, 64 segments, 36 pièces/cadeaux, 6 ennemis, boss OK.
+CH10: 522.1 m, 66 segments, 36 pièces/cadeaux, 6 ennemis, boss OK.
+QA: Conseil V2, final, 4 relais, 3 résonances OK
+WAGORA_QA_PASS 10 chapitres; résonance/relai/sauvegarde; 3 modèles principaux; 10 boss; Conseil

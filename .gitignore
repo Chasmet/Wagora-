@@ -1,0 +1,23 @@
+# Godot / Android
+.godot/
+.import/
+**/build/
+*.apk
+*.aab
+*.keystore
+*.jks
+*.p12
+*.pfx
+*.pem
+*.key
+.env
+.env.*
+**/keystore.properties
+**/key.properties
+export_credentials.cfg
+*.secret
+
+# Seul ce certificat public est versionnable
+!release/signature/WAGORA-release-certificate.pem
+*mot-de-passe*
+**/qa/lot01/models/

@@ -1,0 +1,72 @@
+name: Build signed WAGORA preview
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish a real GitHub Release only when explicitly selected"
+        type: boolean
+        default: false
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Android toolchain
+        run: |
+          sdkmanager --install 'platforms;android-36' 'build-tools;36.1.0' 'platform-tools'
+      - name: Godot matching 4.8 official export templates
+        run: |
+          curl -fL --retry 3 https://github.com/godotengine/godot-builds/releases/download/4.8-stable/Godot_v4.8-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          cp /tmp/godot/Godot_v4.8-stable_linux.x86_64 /usr/local/bin/godot
+          chmod +x /usr/local/bin/godot
+          curl -fL --retry 3 https://github.com/godotengine/godot-builds/releases/download/4.8-stable/Godot_v4.8-stable_export_templates.tpz -o /tmp/templates.tpz
+          mkdir -p "$HOME/.local/share/godot/export_templates/4.8.stable" /tmp/templates
+          unzip -q /tmp/templates.tpz 'templates/android_release.apk' 'templates/version.txt' -d /tmp/templates
+          cp /tmp/templates/templates/{android_release.apk,version.txt} "$HOME/.local/share/godot/export_templates/4.8.stable/"
+          mkdir -p "$HOME/.config/godot"
+          printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/java_sdk_path = "%s"\nexport/android/android_sdk_path = "%s"\n' "$JAVA_HOME" "$ANDROID_SDK_ROOT" > "$HOME/.config/godot/editor_settings-4.8.tres"
+      - name: Verify configured original key and build
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.ANDROID_STORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$KS_B64" && test -n "$KS_PASS"
+          umask 077
+          mkdir -p "$RUNNER_TEMP/wagora-sign"
+          trap 'rm -rf "$RUNNER_TEMP/wagora-sign"' EXIT
+          printf '%s' "$KS_B64" | base64 -d > "$RUNNER_TEMP/wagora-sign/WAGORA-release.p12"
+          printf '%s' "$KS_PASS" > "$RUNNER_TEMP/wagora-sign/password"
+          export WAGORA_KEYSTORE="$RUNNER_TEMP/wagora-sign/WAGORA-release.p12"
+          export WAGORA_STORE_PASS_FILE="$RUNNER_TEMP/wagora-sign/password"
+          bash tools/build_android_release.sh
+      - name: Upload signed build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: WAGORA-arm64-signed
+          path: |
+            build/WAGORA-arm64.apk
+            build/WAGORA-arm64.apk.sha256
+            build/signature-verification.txt
+            build/apk-badging.txt
+      - name: Publish real release with signed APK
+        if: inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          V=$(sed -n 's/^version\/name="\(.*\)"/\1/p' export_presets.cfg | head -1)
+          VC=$(sed -n 's/^version\/code=\([0-9]*\)/\1/p' export_presets.cfg | head -1)
+          test -n "$V" && test -n "$VC"
+          APP="WAGORA-$V-arm64.apk"
+          cp build/WAGORA-arm64.apk "$APP"
+          sha256sum "$APP" > "$APP.sha256"
+          gh release create "v$V" --target "$GITHUB_SHA" --title "WAGORA $V — Preview" --notes "Android ARM64 preview • versionCode $VC. Signé avec le certificat WAGORA original." "$APP" "$APP.sha256"
+

@@ -1,0 +1,13 @@
+Godot Engine v4.8.stable.official.6b1d9928d - https://godotengine.org
+
+BOSS PASS WAGORA-Boss-01-Gardien-des-Traverses-animated.glb bones=27 clips=14 moving=14
+BOSS PASS WAGORA-Boss-02-Cerf-de-Brume-animated.glb bones=22 clips=14 moving=14
+BOSS PASS WAGORA-Boss-03-Broyeur-Echo-animated.glb bones=33 clips=14 moving=14
+BOSS PASS WAGORA-Boss-04-Four-Ambulant-animated.glb bones=22 clips=14 moving=14
+BOSS PASS WAGORA-Boss-05-Leviathan-des-Marees-animated.glb bones=26 clips=14 moving=14
+BOSS PASS WAGORA-Boss-06-Veilleur-du-Sommet-animated.glb bones=28 clips=14 moving=14
+BOSS PASS WAGORA-Boss-07-Aiguilleur-Azur-animated.glb bones=18 clips=14 moving=14
+BOSS PASS WAGORA-Boss-08-Regulateur-Noir-animated.glb bones=23 clips=14 moving=14
+BOSS PASS WAGORA-Boss-09-Sentinelle-des-Brumes-animated.glb bones=29 clips=14 moving=14
+BOSS PASS WAGORA-Boss-10-Orchestrateur-animated.glb bones=32 clips=14 moving=14
+BOSS SUMMARY models=10 clips=140 bones=260 failed=false

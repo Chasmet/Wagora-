@@ -1,0 +1,72 @@
+[
+  {
+    "id": "WAGORA-CONSEIL-01",
+    "nom": "Veyran",
+    "role": "Président",
+    "revision": "V2-visage",
+    "fichier": "WAGORA-Conseil-Veyran-V2-Visage-animated.glb",
+    "octets": 7512712,
+    "sha256": "e20f1caeb326868bc05dc563dbfc3ad0e13258673e6fd41992e26bb47b8f20ad",
+    "os": 46,
+    "animations": 20,
+    "morphs": 10,
+    "statut": "import Godot testé; finition visuelle à valider",
+    "reference": "WAGORA-Veyran-Visage-4-vues.png"
+  },
+  {
+    "id": "WAGORA-CONSEIL-02",
+    "nom": "Dorian-Vale",
+    "role": "Scientifique",
+    "revision": "V2-visage",
+    "fichier": "WAGORA-Conseil-Dorian-Vale-V2-Visage-animated.glb",
+    "octets": 7601356,
+    "sha256": "ac21b1170e11da9a2571d9ba101d2b76973161e4bb5f1e4ba16e45574a9e3a56",
+    "os": 46,
+    "animations": 20,
+    "morphs": 10,
+    "statut": "import Godot testé; finition visuelle à valider",
+    "reference": "WAGORA-Dorian-Vale-Visage-4-vues.png"
+  },
+  {
+    "id": "WAGORA-CONSEIL-03",
+    "nom": "Sareth",
+    "role": "Sécurité",
+    "revision": "V2-visage",
+    "fichier": "WAGORA-Conseil-Sareth-V2-Visage-animated.glb",
+    "octets": 7737080,
+    "sha256": "cddbd54bf248bc01ebdb5107b3be0a19605b9a2ff803d3fb4accd83345f4c538",
+    "os": 46,
+    "animations": 20,
+    "morphs": 10,
+    "statut": "import Godot testé; finition visuelle à valider",
+    "reference": "WAGORA-Sareth-Visage-4-vues.png"
+  },
+  {
+    "id": "WAGORA-CONSEIL-04",
+    "nom": "Odran",
+    "role": "Financier",
+    "revision": "V2-visage",
+    "fichier": "WAGORA-Conseil-Odran-V2-Visage-animated.glb",
+    "octets": 7671452,
+    "sha256": "5f601be3d5d2ce72c9ca00036a7d9ed41e1f7450517d14cd653db12e11ef67f6",
+    "os": 46,
+    "animations": 20,
+    "morphs": 10,
+    "statut": "import Godot testé; finition visuelle à valider",
+    "reference": "WAGORA-Odran-Visage-4-vues.png"
+  },
+  {
+    "id": "WAGORA-CONSEIL-05",
+    "nom": "Malken",
+    "role": "Stratège",
+    "revision": "V2-visage",
+    "fichier": "WAGORA-Conseil-Malken-V2-Visage-animated.glb",
+    "octets": 7253236,
+    "sha256": "08a563b940e0d40719ac60a97db3b466a309de11d65067f1e4604ada648894ad",
+    "os": 46,
+    "animations": 20,
+    "morphs": 10,
+    "statut": "import Godot testé; finition visuelle à valider",
+    "reference": "WAGORA-Malken-Visage-4-vues.png"
+  }
+]

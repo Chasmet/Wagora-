@@ -1,0 +1,5 @@
+.godot/
+*.glb
+*.import
+*.uid
+*.png

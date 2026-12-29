@@ -1,0 +1,9 @@
+{
+  "repository": "Chasmet/Wagora-",
+  "latest_api": "https://api.github.com/repos/Chasmet/Wagora-/releases/latest",
+  "version": "0.3.0",
+  "version_code": 5,
+  "package": "com.sync30.wagora",
+  "asset": "WAGORA-0.3.0-arm64.apk",
+  "certificate_sha256": "0b861b4f30c6ef92b9a4da7c8dc245ec9cc05152f6a481377a3ad0e8b96c4a67"
+}

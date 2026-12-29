@@ -1,0 +1,14 @@
+Godot Engine v4.8.stable.official.6b1d9928d - https://godotengine.org
+
+EXTERIEUR Gravity_Ring_Rotation mouvement=true
+EXTERIEUR Drive_Pulse mouvement=true
+EXTERIEUR Sensor_Sweep mouvement=true
+EXTERIEUR Docking_Gates mouvement=true
+SALLE Chamber_Doors mouvement=true
+SALLE Renaissance_Hologram mouvement=true
+DOYEN Veyran | os=46 | clips=20 | morphs=10 | points=true
+DOYEN Dorian-Vale | os=46 | clips=20 | morphs=10 | points=true
+DOYEN Sareth | os=46 | clips=20 | morphs=10 | points=true
+DOYEN Odran | os=46 | clips=20 | morphs=10 | points=true
+DOYEN Malken | os=46 | clips=20 | morphs=10 | points=true
+BILAN erreurs=0

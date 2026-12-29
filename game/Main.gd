@@ -1,0 +1,789 @@
+extends Control
+const WorldScript=preload("res://game/World.gd")
+const Chapters=preload("res://game/Chapters.gd")
+const Saves=preload("res://game/SaveStore.gd")
+const VERSION="0.3.0"
+const GAME_FRACTION=0.62
+const RELEASE_API="https://api.github.com/repos/Chasmet/Wagora-/releases/latest"
+const LOGO=preload("res://assets/ui/assets/WAGORA-Logo.png")
+const ART=preload("res://assets/ui/assets/WAGORA-Illustration-Accueil.png")
+const GOLD=Color("#d4ae77")
+const INK=Color("#0b262d")
+const CREAM=Color("#f8e6c6")
+const MUTED=Color("#a8c8c8")
+var stack:Control
+var home:Control
+var game_view:SubViewportContainer
+var sub:SubViewport
+var render_image:TextureRect
+const Route=preload("res://game/Route.gd")
+const Story=preload("res://game/Story.gd")
+const Cockpit=preload("res://game/Cockpit.gd")
+const ChapterFlag=preload("res://game/ChapterFlag.gd")
+signal narration_cue(chapter_index:int,line:String)
+var dash
+var flag
+var voice:AudioStreamPlayer
+var overlay:ColorRect
+var modal:VBoxContainer
+var world
+var phase="drive"
+var sector=0
+var driving=0.0
+var boss_stage=0
+var beat=0.0
+var beat_ok=false
+var toast=""
+var toast_left=0.0
+var fork_paid=false
+var alert_panel:PanelContainer
+var alert_line:Label
+var alert_left=0.0
+var next_save=7.0
+var lock_modal=false
+var saved_ok=true
+var loop_started=false
+var sequence
+var update_status:Label
+var update_button:Button
+var home_update:Button
+var ambient_ch=-1
+var update_req:HTTPRequest
+var latest_url=""
+var update_check_busy=false
+var settings={"graphics":0,"fps":60,"adaptive":true,"effects":false,"assist":true,"vibrate":true,"music":70,"sfx":90,"auto_update":true,"lang":0}
+var running=false
+var paused=false
+var mode_foot=false
+var cinematic=false
+var cut_time=0.0
+var cut_end=false
+var finale=false
+var cut_label:Label
+var cut_panel:PanelContainer
+var cut_skip:Button
+var ch=0
+var slot=1
+var d=3.0
+var speed=0.0
+var health=100.0
+var energy=100.0
+var coins=0
+var junction_choice=0
+var foot_d=3.0
+var foot_side=2.0
+var jump_timer=0.0
+var jump_value=0.0
+var pulse=0.0
+var render_check_time=0.0
+var cruise_active=true
+var sector_lengths:Array[float]=[]
+var chapter_length=0.0
+var distance_to_boss=0.0
+var nim_cooldown=0.0
+var nim_actions=0
+var brake_latch=false
+var quality_scale=1.0
+var fps_low_time=0.0
+var council:Node3D
+var council_cam:Camera3D
+var qa_mode=false
+var ambient:AudioStreamPlayer
+var wheels:AudioStreamPlayer
+var fx:AudioStreamPlayer
+var update_clock=0.0
+func _ready()->void:
+ qa_mode=OS.get_cmdline_user_args().has("--test")
+ get_window().content_scale_aspect=Window.CONTENT_SCALE_ASPECT_EXPAND
+ get_tree().quit_on_go_back=false
+ load_settings()
+ theme=make_theme()
+ stack=Control.new();add_child(stack);stack.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+ make_home()
+ make_game()
+ make_overlay()
+ make_cinematic_ui()
+ setup_audio()
+ voice=AudioStreamPlayer.new();add_child(voice)
+ flag=ChapterFlag.new();stack.add_child(flag);flag.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT);flag.hide()
+ flag.finished.connect(_after_flag);flag.narration_cue.connect(_announce)
+ show_home()
+ update_req=HTTPRequest.new();add_child(update_req);update_req.timeout=12.0
+ update_req.request_completed.connect(_update_result)
+ if settings.auto_update and not qa_mode:call_deferred("check_update")
+func setup_audio()->void:
+ ambient=AudioStreamPlayer.new();ambient.stream=load("res://game/audio/wind.wav");add_child(ambient)
+ wheels=AudioStreamPlayer.new();wheels.stream=load("res://game/audio/wheels.wav");add_child(wheels)
+ fx=AudioStreamPlayer.new();add_child(fx)
+ ambient.finished.connect(func():
+  if running:ambient.play()
+ )
+ wheels.finished.connect(func():
+  if running:wheels.play()
+ )
+func sfx(name:String)->void:
+ if not is_instance_valid(fx):return
+ fx.stream=load("res://game/audio/"+name+".wav");fx.volume_db=linear_to_db(maxf(0.001,float(settings.sfx)/100));fx.play()
+func make_theme()->Theme:
+ var t=Theme.new();t.set_default_font_size(15)
+ t.set_color("font_color","Label",CREAM)
+ for state in ["font_color","font_hover_color","font_pressed_color","font_focus_color"]:t.set_color(state,"Button",CREAM)
+ t.set_color("font_disabled_color","Button",Color("#789092"))
+ for state in ["normal","hover","pressed","disabled","focus"]:
+  var s=StyleBoxFlat.new();s.bg_color=Color("#24494e") if state=="normal" else Color("#385f60") if state in ["hover","focus"] else Color("#143234")
+  s.border_color=GOLD if state!="disabled" else Color("#5d665e");s.set_border_width_all(1);s.set_corner_radius_all(9);s.content_margin_left=8;s.content_margin_right=8;s.content_margin_top=7;s.content_margin_bottom=7
+  t.set_stylebox(state,"Button",s)
+ t.set_color("font_color","CheckButton",CREAM);t.set_color("font_color","CheckBox",CREAM)
+ return t
+func label(text:String,sz:int=15,color:Color=CREAM,align:int=HORIZONTAL_ALIGNMENT_LEFT)->Label:
+ var l=Label.new();l.text=text;l.add_theme_font_size_override("font_size",sz);l.add_theme_color_override("font_color",color);l.horizontal_alignment=align;l.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;return l
+func style(fill:Color=INK,border:Color=GOLD,radius:int=12)->StyleBoxFlat:
+ var s=StyleBoxFlat.new();s.bg_color=fill;s.border_color=border;s.set_border_width_all(1);s.set_corner_radius_all(radius)
+ s.content_margin_left=12;s.content_margin_right=12;s.content_margin_top=10;s.content_margin_bottom=10
+ return s
+func button(text:String,action:Callable=Callable(),height:int=48,primary:bool=false)->Button:
+ var b=Button.new();b.text=text;b.custom_minimum_size=Vector2(0,height);b.size_flags_horizontal=Control.SIZE_EXPAND_FILL;b.focus_mode=Control.FOCUS_NONE
+ if primary:
+  b.add_theme_stylebox_override("normal",style(Color("#d8b27b"),GOLD,10));b.add_theme_stylebox_override("pressed",style(Color("#bf8b50"),GOLD,10))
+  b.add_theme_color_override("font_color",INK);b.add_theme_color_override("font_pressed_color",INK)
+  b.add_theme_font_size_override("font_size",19)
+ if action.is_valid():b.pressed.connect(action)
+ return b
+func vbox(parent:Node,spacing:int=8)->VBoxContainer:
+ var b=VBoxContainer.new();b.add_theme_constant_override("separation",spacing);parent.add_child(b);return b
+func hbox(parent:Node,spacing:int=8)->HBoxContainer:
+ var b=HBoxContainer.new();b.add_theme_constant_override("separation",spacing);parent.add_child(b);return b
+func full_texture(parent:Control,tex:Texture2D)->TextureRect:
+ var n=TextureRect.new();n.texture=tex;n.expand_mode=TextureRect.EXPAND_IGNORE_SIZE;n.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED;n.mouse_filter=Control.MOUSE_FILTER_IGNORE;parent.add_child(n);n.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT);return n
+func make_home()->void:
+ home=Control.new();stack.add_child(home);home.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+ full_texture(home,ART)
+ var logo=TextureRect.new();logo.texture=LOGO;logo.expand_mode=TextureRect.EXPAND_IGNORE_SIZE;logo.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED;home.add_child(logo)
+ logo.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE);logo.offset_left=10;logo.offset_right=-10;logo.offset_top=0;logo.offset_bottom=286
+ var panel=PanelContainer.new();home.add_child(panel);panel.anchor_left=0.05;panel.anchor_right=0.95;panel.anchor_top=0.684;panel.anchor_bottom=0.96
+ panel.add_theme_stylebox_override("panel",style(Color("#0c2930"),GOLD,18))
+ var col=vbox(panel,9)
+ col.add_child(label("MENU PRINCIPAL",13,GOLD,HORIZONTAL_ALIGNMENT_CENTER))
+ var cbtn=button("CONTINUER",continue_game,62,true);cbtn.name="Continue";col.add_child(cbtn)
+ var row=hbox(col);row.add_child(button("Nouvelle partie",func():slots(true)));row.add_child(button("Sauvegardes",func():slots(false)))
+ col.add_child(button("Réglages",show_settings,49))
+ col.add_child(label("SYNC 30 NUMÉRIQUE • APERÇU "+VERSION,11,MUTED,HORIZONTAL_ALIGNMENT_CENTER))
+ home_update=button("Nouvelle version disponible",download_update,42,true);home.add_child(home_update)
+ home_update.anchor_left=.09;home_update.anchor_right=.91;home_update.anchor_top=.625;home_update.anchor_bottom=.625
+ home_update.hide()
+func make_game()->void:
+ game_view=SubViewportContainer.new();stack.add_child(game_view);game_view.anchor_right=1;game_view.anchor_bottom=GAME_FRACTION;game_view.stretch=false;game_view.mouse_filter=Control.MOUSE_FILTER_IGNORE
+ sub=SubViewport.new();sub.name="Monde3D";sub.size=Vector2i(810,850);sub.render_target_update_mode=SubViewport.UPDATE_ALWAYS;sub.own_world_3d=true;game_view.add_child(sub)
+ game_view.remove_child(sub);add_child(sub)
+ # The scaled texture is presented independently of the logical HUD resolution.
+ render_image=TextureRect.new();render_image.texture=sub.get_texture();render_image.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+ render_image.stretch_mode=TextureRect.STRETCH_SCALE;render_image.mouse_filter=Control.MOUSE_FILTER_IGNORE
+ game_view.add_child(render_image);render_image.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+ game_view.resized.connect(_resize_3d)
+ dash=Cockpit.new();stack.add_child(dash)
+ dash.anchor_top=GAME_FRACTION;dash.anchor_right=1;dash.anchor_bottom=1
+ dash.jump_requested.connect(do_jump);dash.attack_requested.connect(attack);dash.interact_requested.connect(interact);dash.brake_requested.connect(brake_tap)
+ alert_panel=PanelContainer.new();stack.add_child(alert_panel)
+ alert_panel.anchor_left=0.07;alert_panel.anchor_right=0.93;alert_panel.anchor_top=0.048;alert_panel.anchor_bottom=0.048
+ alert_panel.add_theme_stylebox_override("panel",style(Color("#0b222bea"),GOLD,16))
+ alert_panel.mouse_filter=Control.MOUSE_FILTER_IGNORE
+ alert_line=label("",18,CREAM,HORIZONTAL_ALIGNMENT_CENTER);alert_line.mouse_filter=Control.MOUSE_FILTER_IGNORE;alert_panel.add_child(alert_line);alert_panel.hide()
+func _resize_3d()->void:
+ if not is_instance_valid(sub) or not is_instance_valid(game_view):return
+ var viewport_size:Vector2=get_viewport().get_visible_rect().size
+ var pixel_ratio:float=maxf(1.0,float(get_window().size.x)/maxf(1.0,viewport_size.x))
+ var desired:Vector2=game_view.size*pixel_ratio*quality_scale
+ var limit_factor:float=minf(1.0,1440.0/maxf(1.0,desired.x))
+ var target:Vector2i=Vector2i((desired*limit_factor).max(Vector2(320,300)))
+ if sub.size!=target:sub.size=target
+func make_overlay()->void:
+ overlay=ColorRect.new();stack.add_child(overlay);overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT);overlay.color=Color(0.015,0.07,0.09,0.86);overlay.hide()
+func open_modal(title:String)->VBoxContainer:
+ for child in overlay.get_children():overlay.remove_child(child);child.queue_free()
+ overlay.show();paused=true;lock_modal=false;dash.set_input_enabled(false)
+ var panel=PanelContainer.new();overlay.add_child(panel);panel.anchor_left=0.055;panel.anchor_right=0.945;panel.anchor_top=0.09;panel.anchor_bottom=0.91;panel.add_theme_stylebox_override("panel",style(INK,GOLD,18))
+ var body=vbox(panel,8)
+ var head=hbox(body);var t=label(title,23);t.size_flags_horizontal=Control.SIZE_EXPAND_FILL;head.add_child(t);var b=button("×",close_modal,45);b.custom_minimum_size.x=48;b.size_flags_horizontal=Control.SIZE_SHRINK_END;head.add_child(b);b.name="Close"
+ var scroll=ScrollContainer.new();body.add_child(scroll);scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL;scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+ modal=VBoxContainer.new();modal.size_flags_horizontal=Control.SIZE_EXPAND_FILL;modal.add_theme_constant_override("separation",9);scroll.add_child(modal)
+ return modal
+func close_modal()->void:
+ if lock_modal:return
+ overlay.hide();paused=false;dash.set_input_enabled(can_drive())
+func show_home()->void:
+ running=false;paused=false;cinematic=false;finale=false;lock_modal=false;dash.set_input_enabled(false);flag.hide();voice.stop();alert_panel.hide()
+ if is_instance_valid(ambient):ambient.stop()
+ if is_instance_valid(wheels):wheels.stop()
+ home.show();game_view.hide();dash.hide();overlay.hide()
+ if cut_panel:cut_panel.hide()
+ var cbtn=home.find_child("Continue",true,false) as Button
+ var s=Saves.latest()
+ cbtn.text="JOUER  ·  CHAPITRE 01"
+ if s>0:
+  var data=Saves.load_slot(s)
+  cbtn.text=("BILAN   ·   CHAPITRE %02d" % (data.chapter+1)) if data.phase=="pending" else "CONTINUER   ·   CH. %02d   /   ÉTAPE %d" % [data.chapter+1,data.sector+1]
+ if is_instance_valid(world):sub.remove_child(world);world.queue_free();world=null
+ if is_instance_valid(council):sub.remove_child(council);council.queue_free();council=null
+
+func continue_game()->void:
+ var s=Saves.latest()
+ if s>0:
+  start_game(s,Saves.load_slot(s))
+  return
+ for i in range(1,11):
+  if Saves.load_slot(i).is_empty():
+   start_game(i,{},true)
+   return
+ slots(true)
+
+func slots(new_game:bool)->void:
+ var m=open_modal("Nouvelle partie" if new_game else "Sauvegardes")
+ if Saves.count_old()>0:m.add_child(label("Anciennes parties conservées à part. La nouvelle campagne commence au chapitre 1.",16,GOLD))
+ for i in range(1,11):
+  var data=Saves.load_slot(i)
+  var text="Libre"
+  if not data.is_empty():
+   text="Chapitre %02d  ·  Étape %d/8"%[data.chapter+1,data.sector+1]
+   if data.phase=="complete":text="Histoire terminée   ·   Revoir la fin"
+   elif data.phase=="pending":text="Bilan du chapitre %02d"%(data.chapter+1)
+  var b=button("%02d     %s"%[i,text],_select.bind(i,new_game))
+  b.disabled=not new_game and data.is_empty();m.add_child(b)
+func _select(i:int,new_game:bool)->void:
+ var data=Saves.load_slot(i)
+ if not new_game:
+  if not data.is_empty():start_game(i,data)
+ elif data.is_empty():start_game(i,{},true)
+ else:
+  var m=open_modal("Recommencer ?")
+  m.add_child(label("Cette action remplacera la partie %02d. Les autres emplacements resteront intacts."%i,18))
+  m.add_child(button("Annuler",slots.bind(true),54,true))
+  m.add_child(button("Remplacer et repartir au chapitre 1",start_game.bind(i,{},true)))
+func load_settings()->void:
+ var cf=ConfigFile.new()
+ if cf.load("user://wagora-settings.cfg")==OK:
+  for k in settings:settings[k]=cf.get_value("settings",k,settings[k])
+func store_settings()->void:
+ var cf=ConfigFile.new()
+ for k in settings:cf.set_value("settings",k,settings[k])
+ cf.save("user://wagora-settings.cfg")
+func apply_settings()->void:
+ Engine.max_fps=int(settings.fps)
+ if sub:
+  quality_scale=[1.35,1.15,1.0,0.85][clampi(int(settings.graphics),0,3)]
+  sub.scaling_3d_scale=1.0
+  sub.msaa_3d=Viewport.MSAA_4X if int(settings.graphics)<2 else Viewport.MSAA_2X if int(settings.graphics)==2 else Viewport.MSAA_DISABLED
+  if RenderingServer.get_current_rendering_method()!="gl_compatibility":sub.screen_space_aa=Viewport.SCREEN_SPACE_AA_FXAA if int(settings.graphics)<2 else Viewport.SCREEN_SPACE_AA_DISABLED
+  _resize_3d()
+ if is_instance_valid(world):world.set_graphics(int(settings.graphics))
+ if is_instance_valid(sequence) and settings.effects:sequence.hide()
+ store_settings()
+func show_settings()->void:
+ var m=open_modal("Réglages")
+ m.add_child(label("GRAPHISMES",13,GOLD))
+ var row=hbox(m);var l=label("Qualité graphique");l.size_flags_horizontal=Control.SIZE_EXPAND_FILL;row.add_child(l)
+ var q=OptionButton.new()
+ for n in ["Ultra","Élevée","Équilibrée","Performance"]:q.add_item(n)
+ q.selected=int(settings.graphics);row.add_child(q);q.item_selected.connect(func(id):settings.graphics=id;apply_settings())
+ row=hbox(m);l=label("Images par seconde");l.size_flags_horizontal=Control.SIZE_EXPAND_FILL;row.add_child(l)
+ var fps=OptionButton.new();fps.add_item("30 FPS",30);fps.add_item("60 FPS",60);fps.selected=0 if int(settings.fps)==30 else 1;row.add_child(fps)
+ fps.item_selected.connect(func(i):settings.fps=fps.get_item_id(i);apply_settings())
+ for pair in [["Résolution adaptative","adaptive"],["Effets réduits","effects"],["Conduite assistée","assist"],["Vibrations","vibrate"]]:
+  var cb=CheckButton.new();cb.text=pair[0];cb.button_pressed=bool(settings[pair[1]]);m.add_child(cb);cb.toggled.connect(func(on):settings[pair[1]]=on;store_settings())
+ m.add_child(label("AUDIO",13,GOLD))
+ for pair in [["Ambiance","music"],["Effets sonores","sfx"]]:
+  row=hbox(m);l=label(pair[0]);l.custom_minimum_size.x=145;row.add_child(l);var sl=HSlider.new();sl.max_value=100;sl.value=float(settings[pair[1]]);sl.size_flags_horizontal=Control.SIZE_EXPAND_FILL;row.add_child(sl);sl.value_changed.connect(func(v):settings[pair[1]]=v;store_settings())
+ m.add_child(label("MISES À JOUR",13,GOLD));m.add_child(label("Version actuelle : "+VERSION,14))
+ var au=CheckButton.new();au.text="Vérification automatique";au.button_pressed=bool(settings.auto_update);m.add_child(au);au.toggled.connect(func(on):settings.auto_update=on;store_settings())
+ update_status=label("Canal GitHub Releases · "+("Vérification en cours…" if update_check_busy else "Vérifiez les mises à jour."),13,MUTED);m.add_child(update_status);m.add_child(button("Vérifier les mises à jour",check_update,49))
+ update_button=button("Télécharger la mise à jour",download_update,49);update_button.visible=not latest_url.is_empty();m.add_child(update_button)
+ m.add_child(label("L'installation Android reste soumise à votre confirmation. Aucun jeton requis.",11,MUTED))
+func download_update()->void:
+ if latest_url.begins_with("https://github.com/Chasmet/Wagora-/releases/download/"):OS.shell_open(latest_url)
+func newer(a:String,b:String)->bool:
+ var x=a.trim_prefix("v").split(".");var y=b.trim_prefix("v").split(".")
+ for i in range(3):
+  var xi=int(x[i]) if i<x.size() else 0;var yi=int(y[i]) if i<y.size() else 0
+  if xi!=yi:return xi>yi
+ return false
+func check_update()->void:
+ if update_check_busy:return
+ update_check_busy=true
+ if is_instance_valid(update_status):update_status.text="Vérification en cours…"
+ var err=update_req.request(RELEASE_API,["Accept: application/vnd.github+json","User-Agent: WAGORA/"+VERSION])
+ if err!=OK:
+  update_check_busy=false
+  if is_instance_valid(update_status):update_status.text="Connexion indisponible."
+func _update_result(result:int,code:int,_headers:PackedStringArray,body:PackedByteArray)->void:
+ update_check_busy=false
+ latest_url=""
+ var msg="Impossible de joindre le canal de mise à jour."
+ if result==HTTPRequest.RESULT_SUCCESS:
+  if code==404:msg="Aucune version publique publiée."
+  elif code==200:
+   var data=JSON.parse_string(body.get_string_from_utf8())
+   if data is Dictionary:
+    var tag=String(data.get("tag_name",""))
+    if not newer(tag,VERSION):msg="Application à jour."
+    else:
+     msg="Nouvelle version "+tag+" ; aucun APK compatible."
+     for asset in data.get("assets",[]):
+      var url=String(asset.get("browser_download_url",""))
+      if String(asset.get("name","")).ends_with(".apk") and url.begins_with("https://github.com/Chasmet/Wagora-/releases/download/"):
+       latest_url=url;msg="Nouvelle version disponible : "+tag;break
+ if is_instance_valid(update_status):update_status.text=msg
+ if is_instance_valid(update_button):update_button.visible=not latest_url.is_empty()
+ if is_instance_valid(home_update):home_update.visible=not latest_url.is_empty()
+
+
+func show_pause()->void:
+ if not can_drive():return
+ var m=open_modal("Pause  ·  Chapitre %02d"%(ch+1))
+ m.add_child(label(Chapters.TITLES[ch]+"   /   "+Story.NAMES[ch][sector],18,GOLD))
+ m.add_child(label(Chapters.GOALS[ch]+"   •   Conduite  %02d min %02d s"%[int(driving)/60,int(driving)%60]))
+ m.add_child(button("Reprendre",close_modal,54,true))
+ m.add_child(button("Guide de conduite",guide))
+ m.add_child(button("Carte du voyage",show_map))
+ m.add_child(button("Sac  ·  %d pièces"%coins,show_bag))
+ if not at_finish() and not world.loop_clearance(d) and absf(world.bypass(d,junction_choice))<0.01:m.add_child(button("Remonter dans Sillage" if mode_foot else "Arrêter Sillage et descendre",toggle_foot))
+ m.add_child(button("Réglages",show_settings))
+ m.add_child(button("Sauvegarder et quitter",save_home))
+func save_home()->void:
+ if save_game():show_home()
+ else:modal.add_child(label("Sauvegarde impossible. Vérifie l’espace libre.",16,GOLD))
+func show_map()->void:
+ var m=open_modal("Carte du voyage")
+ for i in 10:
+  m.add_child(label("%02d  ·  %s  %s"%[i+1,Chapters.TITLES[i],"✓" if i<ch else "En cours" if i==ch else "–"],17,GOLD if i==ch else CREAM if i<ch else MUTED))
+  if i==ch:
+   for j in Route.SECTORS:m.add_child(label("       %s   %s"%["✓" if j<sector else "›" if j==sector else "·",Story.NAMES[i][j]],15,CREAM if j==sector else MUTED))
+func guide()->void:
+ var m=open_modal("Piloter Sillage")
+ for pair in [["Avancer","Sillage avance automatiquement. Le joystick reste facultatif pour choisir une voie. Nim choisit la meilleure si tu ne touches rien."],["Sauter","Appuie à quelques mètres des bandes jaunes. À grande vitesse, saute à 6 mètres."],["Freiner","Appuie sur Freiner avant un portique orange : Sillage ralentit et le franchit seul."],["Attaquer","Dès que Nim repère un ennemi, lance une impulsion violette."],["Agir","Une seule pression ouvre un signal. Les secteurs s’enchaînent automatiquement."],["Faire une pause","Touche le décor pour ouvrir la carte, le sac ou les réglages."]]:
+  m.add_child(label(pair[0],19,GOLD));m.add_child(label(pair[1],16))
+ m.add_child(button("J’ai compris",close_modal,54,true))
+func show_bag()->void:
+ var m=open_modal("Sac du Sillage")
+ m.add_child(label("%d pièces   ·   Coque %d %%   ·   Nim %d %%"%[coins,int(health),int(energy)],18,GOLD))
+ var b=button("Réparer la coque  ·  5 pièces",repair)
+ b.disabled=coins<5 or health>=100;m.add_child(b)
+ m.add_child(button("Reprendre",close_modal))
+func repair()->void:
+ if coins>=5 and health<100:coins-=5;health=minf(100,health+35);save_game();show_bag()
+func toggle_foot()->void:
+ speed=0.0;mode_foot=not mode_foot;foot_d=d;foot_side=1.36;world.camera_first=true
+ close_modal();refresh_hud()
+func can_drive()->bool:
+ return running and not paused and not cinematic and phase=="drive" and is_instance_valid(world)
+func at_finish()->bool:
+ return d>=world.total-Route.STOP-0.001
+func start_game(s:int,data:Dictionary,opening:bool=false)->void:
+ slot=s;ch=int(data.get("chapter",0));sector=int(data.get("sector",0))
+ coins=int(data.get("coins",0));health=float(data.get("health",100));energy=float(data.get("energy",100))
+ driving=float(data.get("driving",0));boss_stage=int(data.get("boss_stage",0));phase=data.get("phase","drive")
+ if opening or data.is_empty():phase="flag"
+ speed=float(data.get("entry_speed",0));cruise_active=true;brake_latch=false;nim_cooldown=8;mode_foot=false;running=false;finale=false;cinematic=false;paused=false;lock_modal=false
+ beat=0;beat_ok=false;jump_timer=0;jump_value=0;pulse=0;toast_left=0;alert_left=0;next_save=7;loop_started=false
+ dash.set_input_enabled(false);flag.hide();home.hide();overlay.hide();game_view.show();cut_panel.hide();alert_panel.hide();voice.stop()
+ if is_instance_valid(world):sub.remove_child(world);world.queue_free();world=null
+ if is_instance_valid(council):sub.remove_child(council);council.queue_free();council=null
+ if phase=="complete":
+  running=true;show_council();return
+ world=WorldScript.new();sub.add_child(world);world.create(ch,clampi(int(settings.graphics),0,3),sector)
+ _calculate_chapter_length()
+ sequence=preload("res://game/Encounters.gd").new();world.add_child(sequence);sequence.prepare(world,ch,sector);sequence.warning.connect(banner)
+ d=clampf(float(data.get("distance",Route.START)),Route.START,world.total-Route.STOP)
+ junction_choice=clampi(int(data.get("side",0)),-1,1);fork_paid=data.get("fork_paid",false)
+ for pair in [[world.items,"collected"],[world.world_events,"events"]]:
+  for id in data.get(pair[1],[]):
+   if int(id)>=0 and int(id)<pair[0].size():
+    var rec=pair[0][int(id)];rec.done=true;rec.node.hide()
+ for e in world.world_events:
+  if not e.done and e.kind=="gate":d=minf(d,e.d-2.0)
+ foot_d=d;world.camera_first=true;world.update_scene(d,0,0,false,world.bypass(d,junction_choice),0,d,2)
+ apply_settings();running=true
+ if ambient_ch!=ch:
+  var sound=AudioStreamWAV.load_from_file("res://game/audio/biome_%02d.wav"%(ch+1))
+  if sound:
+   sound.loop_mode=AudioStreamWAV.LOOP_FORWARD;sound.loop_begin=0;sound.loop_end=int(sound.get_length()*sound.mix_rate)
+   ambient.stop();ambient.stream=sound
+  ambient_ch=ch
+ if not ambient.playing:ambient.play()
+ if not wheels.playing:wheels.play()
+ if phase=="pending":summary_screen();return
+ if phase=="flag":
+  cinematic=true;dash.hide();game_view.anchor_bottom=1.0;flag.start(ch,Chapters.TITLES[ch]);save_game()
+ else:enter_drive()
+func _calculate_chapter_length()->void:
+ sector_lengths.clear();chapter_length=0.0
+ for i in Route.SECTORS:
+  var segs=Route.layout(ch,i)
+  var last:Dictionary=segs[-1]
+  var total_m:float=float(last.start)+float(last.length)
+  var ring=preload("res://game/Loop.gd").new()
+  ring.prepare(segs,total_m,ch,i)
+  var length_m:float=ring.physical(total_m-Route.STOP)-ring.physical(Route.START)
+  sector_lengths.append(length_m);chapter_length+=length_m
+func boss_remaining()->float:
+ var rem:float=maxf(0,world.loop.physical(world.total-Route.STOP)-world.loop.physical(d))
+ for i in range(sector+1,Route.SECTORS):rem+=sector_lengths[i]
+ return rem
+func advance_sector()->void:
+ if sector>=7:return
+ var v:float=maxf(5.0,speed)
+ start_game(slot,{"chapter":ch,"sector":sector+1,"driving":driving,"coins":coins,"energy":energy,"health":minf(health+12,100),"entry_speed":v})
+ banner("Secteur %d/8 · %s"%[sector+1,Story.NAMES[ch][sector]],2.2)
+func save_game()->bool:
+ if not running or not is_instance_valid(world):return false
+ var state={"phase":phase,"chapter":ch,"sector":sector,"cleared":ch+int(phase in ["pending","complete"]),"distance":d,"driving":driving,"boss_stage":boss_stage,"coins":coins,"health":health,"energy":energy,"side":junction_choice,"fork_paid":fork_paid,"events":[],"collected":[]}
+ for pair in [[world.items,"collected"],[world.world_events,"events"]]:
+  for i in pair[0].size():
+   if pair[0][i].done:state[pair[1]].append(i)
+ saved_ok=Saves.save(slot,state)
+ if not saved_ok:notify("Sauvegarde impossible. Vérifie l’espace libre.")
+ return saved_ok
+func _announce(index:int,line:String)->void:
+ narration_cue.emit(index,line)
+ var path="res://assets/audio/dialogues/fr/chapitre_%02d.ogg"%(index+1)
+ if ResourceLoader.exists(path):
+  voice.stream=load(path);voice.volume_db=linear_to_db(maxf(0.001,float(settings.sfx)/100));voice.play()
+func _after_flag()->void:
+ if running and phase=="flag":begin_cut(false)
+func enter_drive()->void:
+ phase="drive";cinematic=false;cut_panel.hide();game_view.anchor_bottom=GAME_FRACTION
+ dash.show();dash.set_input_enabled(true);world.camera_first=true;save_game()
+ if d<5:banner(Story.LINES[ch][sector],4.8)
+ refresh_hud()
+func summary_screen()->void:
+ cinematic=false;cut_panel.hide();speed=0;dash.hide();alert_panel.hide();game_view.anchor_bottom=1
+ var m=open_modal("Chapitre %02d terminé"%(ch+1))
+ lock_modal=true;overlay.find_child("Close",true,false).hide()
+ m.add_child(label(Chapters.TITLES[ch],26,GOLD,HORIZONTAL_ALIGNMENT_CENTER))
+ m.add_child(label("8 étapes franchies   •   %d pièces\n%02d min %02d s de conduite"%[coins,int(driving)/60,int(driving)%60],18,CREAM,HORIZONTAL_ALIGNMENT_CENTER))
+ m.add_child(label(Story.OUTRO[ch],18))
+ m.add_child(HSeparator.new());m.add_child(label("Prochain départ",15,MUTED))
+ m.add_child(label(Chapters.TITLES[ch+1],22,GOLD))
+ m.add_child(button("Commencer le chapitre %02d"%(ch+2),next_chapter,65,true))
+ m.add_child(button("Retour à l’accueil",save_home,52))
+func next_chapter()->void:
+ if phase!="pending" or not lock_modal or sector!=7 or ch>=9 or not at_finish() or boss_stage!=3 or driving<300:return
+ start_game(slot,{"chapter":ch+1,"coins":coins},true)
+func make_cinematic_ui()->void:
+ cut_panel=PanelContainer.new();stack.add_child(cut_panel);cut_panel.anchor_left=0.03;cut_panel.anchor_right=0.97;cut_panel.anchor_top=0.68;cut_panel.anchor_bottom=0.97
+ cut_panel.add_theme_stylebox_override("panel",style(Color("#0a2028"),GOLD,10))
+ var col=vbox(cut_panel,12);cut_label=label("",19,CREAM,HORIZONTAL_ALIGNMENT_CENTER);cut_label.size_flags_vertical=Control.SIZE_EXPAND_FILL;col.add_child(cut_label);cut_skip=button("Passer",finish_cut,54);col.add_child(cut_skip);cut_panel.hide()
+func begin_cut(ending:bool)->void:
+ cinematic=true;cut_time=0;cut_end=ending;speed=0;dash.set_input_enabled(false);dash.hide()
+ alert_panel.hide();game_view.anchor_bottom=1.0;cut_panel.show();cut_skip.text="Passer"
+ cut_label.text=Story.OUTRO[ch] if ending else Story.INTRO[ch]
+func finish_cut()->void:
+ if not cinematic or not cut_panel.visible:return
+ if finale:show_home();return
+ if cut_end:
+  if phase=="complete":show_council()
+  else:summary_screen()
+ else:enter_drive()
+func show_council()->void:
+ # Real GLB room and five separate V2 models; prototype final native 3D sequence.
+ finale=true;cinematic=true;cut_time=0;cut_panel.show();dash.hide();game_view.anchor_bottom=1
+ if is_instance_valid(world):sub.remove_child(world);world.queue_free();world=null
+ council=Node3D.new();sub.add_child(council)
+ var helper=WorldScript.new();council.add_child(helper)
+ helper.spawn_asset("res://assets/glb/orbital/WAGORA-Elytron-Salle-du-Conseil-animated.glb",council,Vector3.ZERO,0,Vector3.ONE,"Ambiance")
+ var leaders=["Veyran","Dorian-Vale","Sareth","Odran","Malken"]
+ for i in range(5):
+  var p=Vector3(-3.2+float(i)*1.6,0.24,-3.3+absf(float(i)-2)*0.4)
+  helper.spawn_asset("res://assets/glb/council/WAGORA-Conseil-%s-V2-Visage-animated.glb"%leaders[i],council,p,0,Vector3.ONE,"Idle")
+ var lamp=DirectionalLight3D.new();lamp.rotation_degrees=Vector3(-32,40,0);lamp.light_energy=1.8;council.add_child(lamp)
+ var fill=OmniLight3D.new();fill.position=Vector3(0,3,2);fill.omni_range=15;fill.light_color=Color("#7fe2ff");fill.light_energy=2.2;council.add_child(fill)
+ var en=WorldEnvironment.new();en.environment=Environment.new();en.environment.background_mode=Environment.BG_COLOR;en.environment.background_color=Color("#061526");en.environment.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR;en.environment.ambient_light_color=Color("#83b8d5");en.environment.ambient_light_energy=0.5;council.add_child(en)
+ council_cam=Camera3D.new();council.add_child(council_cam);council_cam.position=Vector3(0,2.4,5.5);council_cam.look_at(Vector3(0,1.3,-3));council_cam.current=true
+ cut_label.text="Élytron — En orbite autour de la Terre\nVeyran : « Impossible ! Le Projet Renaissance devait réussir ! »";cut_skip.text="Terminer"
+
+func notify(text:String)->void:
+ toast=text;toast_left=2.1
+func banner(line:String,seconds:float=2.0)->void:
+ alert_line.text=line;alert_panel.show();alert_left=seconds
+func first_event()->Dictionary:
+ for e in world.world_events:
+  if not e.done:return e
+ return {}
+func do_jump()->void:
+ if not can_drive() or jump_timer>0 or world.loop.contains(d):return
+ jump_timer=0.97
+ if at_finish():boss_input("jump")
+func attack()->void:
+ if not can_drive() or pulse>0 or mode_foot or world.loop.contains(d):return
+ if energy<15:notify("Nim reprend son souffle…");return
+ if at_finish() and sector==7:
+  boss_input("attack")
+  return
+ var e=first_event()
+ if e.is_empty() or e.kind!="attack" or world.loop.physical(e.d)-world.loop.physical(d)>34:
+  notify("Approche-toi du prochain ennemi.")
+  return
+ fire(e.node.position+Vector3.UP*0.99)
+ clear_event(e);coins+=3;notify("Nim a dégagé la voie.  +3 pièces")
+func fire(target:Vector3)->void:
+ pulse=0.65;energy=maxf(0,energy-15);world.fire_at(target);sfx("pulse")
+ world.burst(target,not settings.effects)
+func clear_event(e:Dictionary)->void:
+ e.done=true;e.node.hide()
+func gate_hint(e:Dictionary)->String:
+ match e.type:
+  "switch":return "Agir · ouvrir l’aiguillage"
+  "repair":return "Agir · réparer le relais"
+  "rescue":return "Agir · envoyer Nim"
+ return "Agir · ouvrir le passage"
+func brake_tap()->void:
+ if not can_drive():return
+ if at_finish() and sector==7:boss_input("brake");return
+ var e=first_event()
+ if not e.is_empty() and e.kind=="brake" and world.loop.physical(e.d)-world.loop.physical(d)<42:
+  brake_latch=true
+func interact()->void:
+ if not can_drive():return
+ if mode_foot:toggle_foot();return
+ if at_finish():
+  if sector==7:boss_input("interact")
+  return
+ if world.loop.contains(d):return
+ var e=first_event()
+ if e.is_empty() or e.kind!="gate" or world.loop.physical(e.d)-world.loop.physical(d)>14:
+  notify("Agir ouvre les signaux dorés à proximité.")
+  return
+ if e.type=="rescue":
+  fire(e.node.position+world.right_at(e.d)*e.side*2.7+Vector3.UP*0.53)
+ else:sfx("pulse")
+ world.open_signal(e)
+ e.done=true;coins+=4;health=minf(100,health+6);cruise_active=true
+ notify("Passage ouvert · +4 pièces");save_game()
+func damage(points:int)->void:
+ health-=points;world.impact(0.87);sfx("impact")
+ if settings.vibrate and OS.has_feature("android"):Input.vibrate_handheld(44)
+ if health>0:
+  notify("Choc !  −%d points de coque"%points);return
+ health=100;speed=0;energy=100;coins=maxi(0,coins-8)
+ if at_finish():
+  boss_stage=0;beat=0;beat_ok=false
+  banner("Le gardien a repris ses forces. Recommence le duel.",3.0)
+ else:
+  banner("Nim répare Sillage. Tu perds jusqu’à 8 pièces.",3.0)
+ save_game()
+func step_route(dt:float)->void:
+ var old=d
+ var brake=dash.braking or dash.stick.y>0.38
+ var throttle=1.0 if cruise_active else clampf(-dash.stick.y*1.24,0,1)
+ if dash.stick.y< -0.22:cruise_active=true
+ var e=first_event()
+ var limit=Route.SPEED
+ if not e.is_empty() and e.kind=="gate" and not world.loop.contains(d):
+  limit=minf(limit,sqrt(maxf(0,24*(e.d-d-1.6))))
+ if settings.assist and not e.is_empty() and e.kind=="jump" and e.d-d<19 and not e.armed:limit=minf(limit,10)
+ if absf(d-world.branch_start)<32 and d<world.branch_start and absf(dash.stick.x)>0.42:
+  junction_choice=1 if dash.stick.x<0 else -1
+ var slow_zone=not e.is_empty() and e.kind=="brake" and world.loop.physical(e.d)-world.loop.physical(d)<42
+ if not slow_zone:brake_latch=false
+ if brake and slow_zone:brake_latch=true
+ brake=brake or brake_latch
+ if brake:
+  var roll=3.45 if slow_zone else 0.0
+  speed=move_toward(speed,roll,dt*16)
+ elif throttle>0.12:speed=move_toward(speed,minf(limit,Route.SPEED*throttle),dt*8.6)
+ else:speed=move_toward(speed,0.0,dt*(3.4 if settings.assist else 1.8))
+ world.brake_fx=brake;speed=minf(speed,limit)
+ if world.loop.contains(d):
+  # Les aimants maintiennent l’adhérence en haut de la boucle.
+  speed=maxf(speed,10.6);world.brake_fx=false
+ d=minf(world.total-Route.STOP,world.loop.advance(d,dt*speed))
+ if not loop_started and world.loop.index>=0 and d>=world.loop.mid-24 and d<=world.loop.mid-12:
+  loop_started=true;banner("Looping en vue   •   Aimants activés",1.65)
+ if not e.is_empty() and e.kind=="gate" and d>=e.d-2:d=e.d-2;speed=0
+ if d>old:driving+=minf(dt,(world.loop.physical(d)-world.loop.physical(old))/speed) if speed>0 else dt
+ if not fork_paid and d>=world.branch_start-3 and junction_choice==0:junction_choice=1 if health<88 else -1
+ if not fork_paid and d>=world.branch_start:
+  fork_paid=true
+  if junction_choice==1:health=minf(health+28,100);banner("Voie verte   •   Coque réparée")
+  elif junction_choice==-1:coins+=12;banner("Voie dorée   •   +12 pièces")
+ if not e.is_empty():
+  var gap=world.loop.physical(e.d)-world.loop.physical(d)
+  if e.kind=="attack" and gap>3 and gap<23 and nim_cooldown<=0 and energy>=27 and int(e.d/13+sector+ch)%3==0:
+   world.nim_intercept(e.d);fire(e.node.position+Vector3.UP*0.9);clear_event(e);coins+=3;nim_actions+=1;nim_cooldown=19.0
+   notify("Nim intercepte une menace ! +3 pièces");return
+  if not e.warning and gap<=30 and not world.loop.contains(d):
+   e.warning=true
+   match e.kind:
+    "attack":banner("Embuscade   •   Attaque avec Nim",1.35)
+    "jump":banner("Obstacle   •   Prépare ton saut",1.22)
+    "brake":banner("Ralentis sous 15 km/h",1.7)
+    "gate":banner(gate_hint(e),2.3)
+  if e.kind=="jump" and gap<1.6 and jump_value>0.45:e.armed=true
+  if e.kind!="gate" and gap<=0.2:
+   var failed=e.kind=="attack" or (e.kind=="jump" and not e.armed and jump_value<0.29) or (e.kind=="brake" and speed>15.0/3.6)
+   clear_event(e)
+   if e.kind=="brake":brake_latch=false
+   if failed:
+    world.burst(e.node.position,not settings.effects);speed*=0.35;damage(17+ch)
+   else:coins+=2;notify("Bien joué !  +2 pièces")
+ for it in world.items:
+  if not it.done and absf(d-float(it.d))<1.17:
+   it.done=true;it.node.hide();coins+=it.value;sfx("collect")
+   if it.value>1:energy=100;health=minf(100,health+8)
+ if at_finish():
+  if sector<7:
+   advance_sector()
+  else:
+   speed=0;save_game();banner(Story.NAMES[ch][7]+"   •   Observe le cercle",2.0)
+func boss_input(action:String)->void:
+ if sector!=7 or boss_stage>=3 or beat_ok or beat<0.65:return
+ if Route.BOSS_MOVES[ch][boss_stage]!=action:return
+ if action=="attack":fire(world.position_at(world.total-9)+Vector3.UP*1.64)
+ else:sfx("pulse")
+ beat_ok=true
+func boss_step(dt:float)->void:
+ if boss_stage>=3 or phase!="drive":return
+ beat+=dt
+ var duration=4.5-0.1*ch
+ var goal=Route.BOSS_MOVES[ch][boss_stage]
+ if goal=="brake" and dash.braking and beat>0.65:beat_ok=true
+ world.warp_ring.show()
+ world.warp_ring.scale=Vector3.ONE*(1.14-0.84*minf(1,beat/duration))
+ world.warp_ring.rotation.z=beat*1.6
+ if beat<duration:return
+ beat=0
+ if not beat_ok:damage(27);banner("Le gardien riposte. Réessaie !",1.2);return
+ beat_ok=false;boss_stage+=1;world.impact(0.45);sfx("impact")
+ world.burst(world.position_at(world.total-9)+Vector3.UP*1.7,not settings.effects)
+ if boss_stage<3:save_game();return
+ if driving<300:
+  # Reject inconsistent progress even if a save was truncated or edited.
+  start_game(slot,{"chapter":ch,"coins":coins},true)
+  return
+ world.warp_ring.hide()
+ if is_instance_valid(world.boss):world.boss.hide()
+ phase="complete" if ch==9 else "pending"
+ save_game();begin_cut(true)
+func refresh_hud()->void:
+ var remaining=maxi(0,ceili(world.loop.physical(world.total-Route.STOP)-world.loop.physical(d)))
+ var objective="%s  ·  %d m"%[Story.NAMES[ch][sector],remaining]
+ var hint="Conduite automatique · Touche le décor pour la pause."
+ var actionable=false
+ var action_index=3
+ var e=first_event()
+ if toast_left>0:hint=toast
+ elif speed>0.8:hint="Sillage suit les rails automatiquement." if sector!=7 else "Le gardien t’attend au bout des rails."
+ if mode_foot:
+  hint="Joystick pour marcher. Agir pour remonter.";actionable=true
+ elif at_finish():
+  if sector<7:
+   objective="Étape %d réussie  ·  %s"%[sector+1,Story.NAMES[ch][sector+1]];hint="Le trajet continue automatiquement.";actionable=false
+  elif boss_stage<3:
+   var goal=Route.BOSS_MOVES[ch][boss_stage]
+   objective="Gardien   ·   Épreuve %d sur 3   ·   %.1f s"%[boss_stage+1,maxf(0,4.5-0.1*ch-beat)]
+   hint="Observe le cercle…" if beat<0.65 else Route.MOVES[goal]
+   action_index=["jump","brake","attack","interact"].find(goal)
+   actionable=beat>=0.65 and not beat_ok
+   if beat_ok:hint="Réussi ! Attends la prochaine attaque."
+ elif d>=world.branch_start-31 and d<world.branch_start:
+  objective="Bifurcation   ·   %d m"%ceili(world.branch_start-d)
+  hint="Nim choisit la voie · Joystick facultatif"
+  if junction_choice:hint="Voie verte   ·   Réparation" if junction_choice==1 else "Voie dorée   ·   Trésor"
+ elif world.loop.contains(d):
+  objective="Looping   ·   "+Story.NAMES[ch][sector]
+  hint="Le rail magnétique maintient Sillage sur la voie."
+ elif not e.is_empty() and world.loop.physical(e.d)-world.loop.physical(d)<34:
+  var gap=world.loop.physical(e.d)-world.loop.physical(d)
+  action_index=["jump","brake","attack","gate"].find(e.kind)
+  var length="   ·   %d m"%ceili(gap)
+  match e.kind:
+   "gate":
+    objective="Signal fermé"+length;actionable=gap<=12
+    hint=gate_hint(e) if actionable else "Approche du signal doré."
+   "jump":
+    objective="Obstacle  ·  "+Route.WORDS[ch].capitalize()+length
+    actionable=gap<=maxf(1.7,speed*0.77) and gap>=speed*0.1
+    hint="Saute maintenant !" if actionable else "Prépare-toi à sauter à l’approche des bandes jaunes."
+   "brake":
+    objective="Portique orange"+length;hint="Freine. Passe sous les 15 km/h.";actionable=speed>4.1667
+    if brake_latch:hint="Franchissement automatique en cours."
+    else:hint="Appuie une fois sur Freiner."
+   "attack":
+    objective="Ennemi sur les rails"+length;hint="Touche Attaquer pour libérer la voie.";actionable=true
+ distance_to_boss=boss_remaining()
+ dash.sync({"boss_km":distance_to_boss/1000.0,"hp":health,"energy":energy,"speed":speed*3.6,"coins":coins,"chapter":ch+1,"sector":sector+1,"title":Chapters.TITLES[ch],"objective":objective,"hint":hint,"action_ready":actionable,"action_index":action_index,"foot":mode_foot,"cooldown":pulse/0.65,"progress":clampf(1.0-distance_to_boss/maxf(1.0,chapter_length),0,1)})
+func _process(dt:float)->void:
+ if settings.auto_update and not qa_mode:
+  update_clock+=dt
+  if update_clock>=900.0:update_clock=0.0;check_update()
+ if not running:return
+ ambient.volume_db=linear_to_db(maxf(0.001,float(settings.music)/100))-8.0+sin(d*0.013+ch)*1.5
+ ambient.pitch_scale=0.88+float(ch%4)*0.065+sin(d*0.002)*0.035
+ wheels.volume_db=linear_to_db(maxf(0.001,float(settings.sfx)/100*clampf(speed/14,0,1)))-8 if not paused else -75
+ wheels.pitch_scale=0.65+clampf(speed/17,0,1)*0.7
+ if paused:return
+ if finale:
+  cut_time+=dt
+  if cut_time>5:cut_label.text="Dorian Vale — « Une créature a sauvé la Terre ? Retrouvez-la ! »"
+  if cut_time>10:cut_label.text="Le Conseil des Cinq exige des comptes.\nÀ suivre — WAGORA II."
+  if is_instance_valid(council_cam):council_cam.position.x=sin(cut_time*0.17);council_cam.look_at(Vector3(0,1.3,-3))
+  return
+ if not is_instance_valid(world):return
+ if cinematic:
+  world.update_scene(d,0,dt,false,0,0,d,2,true)
+  if flag.visible:return
+  cut_time+=dt
+  world.camera.position=world.wagon.position+Vector3(sin(cut_time*0.31+0.35)*3.1,2.4,-5.0).rotated(Vector3.UP,world.heading_at(d))
+  world.camera.look_at(world.wagon.position+Vector3.UP*0.6)
+  if cut_time>7 and not cut_end:cut_label.text=Chapters.GOALS[ch]+"\n\nSillage avance automatiquement.\nTouche le décor pour mettre en pause."
+  if cut_time>11 or (cut_end and cut_time>7):finish_cut()
+  return
+ dt=minf(dt,0.1)
+ toast_left-=dt;alert_left-=dt
+ if alert_left<=0:alert_panel.hide()
+ pulse=maxf(0,pulse-dt);jump_timer=maxf(0,jump_timer-dt);jump_value=1.38*sin(PI*jump_timer/0.97)
+ energy=minf(100,energy+dt*8)
+ nim_cooldown=maxf(0,nim_cooldown-dt)
+ if mode_foot:
+  foot_d=clampf(foot_d-dash.stick.y*dt*3.5,maxf(3,d-6),minf(world.total-15,d+6))
+  foot_side=clampf(foot_side-dash.stick.x*dt*3.2,-2.0,2.0)
+ elif not at_finish():step_route(dt)
+ elif sector==7:boss_step(dt)
+ else:advance_sector()
+ if not can_drive():return
+ if not mode_foot and not settings.effects:sequence.tick(d,dt)
+ world.update_scene(d,speed,dt,mode_foot,world.bypass(d,junction_choice),jump_value,foot_d,foot_side,bool(settings.effects))
+ next_save-=dt
+ if next_save<0:next_save=7;save_game()
+ render_check_time+=dt
+ if render_check_time>5:
+  render_check_time=0
+  if settings.adaptive and not qa_mode:
+   var target_scale:float=[1.35,1.15,1.0,0.85][clampi(int(settings.graphics),0,3)]
+   if Engine.get_frames_per_second()<int(settings.fps)*0.73:
+    fps_low_time+=5.0
+    if fps_low_time>=10.0:quality_scale=maxf(0.92 if int(settings.graphics)<2 else 0.75,quality_scale-0.08);_resize_3d()
+   else:
+    fps_low_time=0.0
+    quality_scale=minf(target_scale,quality_scale+0.025);_resize_3d()
+ refresh_hud()
+func _input(event:InputEvent)->void:
+ if not running:return
+ if event is InputEventKey and event.keycode==KEY_ESCAPE and event.pressed and not event.echo:
+  back();get_viewport().set_input_as_handled();return
+ if not can_drive():return
+ if (event is InputEventScreenTouch or (event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT)) and event.pressed and game_view.get_global_rect().has_point(event.position):
+  get_viewport().set_input_as_handled();show_pause()
+func back()->void:
+ if paused:
+  if lock_modal:save_home()
+  else:close_modal()
+ elif can_drive():show_pause()
+ elif cinematic and cut_panel.visible:finish_cut()
+ elif not running:get_tree().quit()
+func _notification(what:int)->void:
+ if not is_node_ready():return
+ if what==NOTIFICATION_WM_GO_BACK_REQUEST:back()
+ if what==NOTIFICATION_APPLICATION_PAUSED or what==NOTIFICATION_APPLICATION_FOCUS_OUT:
+  dash.clear_input()
+  if running and not finale:save_game()
+  if can_drive():show_pause()
+

@@ -1,0 +1,8 @@
+Godot Engine v4.8.stable.official.6b1d9928d - https://godotengine.org
+
+COUNCIL PASS WAGORA-Conseil-Dorian-Vale-animated.glb bones=46 clips=20 moving=20 morphs=10
+COUNCIL PASS WAGORA-Conseil-Malken-animated.glb bones=46 clips=20 moving=20 morphs=10
+COUNCIL PASS WAGORA-Conseil-Odran-animated.glb bones=46 clips=20 moving=20 morphs=10
+COUNCIL PASS WAGORA-Conseil-Sareth-animated.glb bones=46 clips=20 moving=20 morphs=10
+COUNCIL PASS WAGORA-Conseil-Veyran-animated.glb bones=46 clips=20 moving=20 morphs=10
+COUNCIL SUMMARY models=5 clips=100 bones=230 morphs=50 failed=false

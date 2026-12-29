@@ -1,0 +1,23 @@
+Godot Engine v4.8.stable.official.6b1d9928d - https://godotengine.org
+
+OK WAGORA-Ennemi-01-Ronceur-Verrebois-animated.glb | bones=17 | clips=8
+OK WAGORA-Ennemi-02-Griffe-Mousse-animated.glb | bones=14 | clips=8
+OK WAGORA-Ennemi-03-Scarabee-Quartz-animated.glb | bones=17 | clips=8
+OK WAGORA-Ennemi-04-Cendrik-Braise-animated.glb | bones=14 | clips=8
+OK WAGORA-Ennemi-05-Poisson-Opale-animated.glb | bones=8 | clips=8
+OK WAGORA-Ennemi-06-Givreloup-animated.glb | bones=14 | clips=8
+OK WAGORA-Ennemi-07-Aerionne-Sentinelle-animated.glb | bones=8 | clips=8
+OK WAGORA-Ennemi-08-Veilleur-Forge-animated.glb | bones=11 | clips=8
+OK WAGORA-Ennemi-09-Ombre-Nacree-animated.glb | bones=11 | clips=8
+OK WAGORA-Ennemi-10-Eclat-Renaissance-animated.glb | bones=7 | clips=8
+OK WAGORA-Objet-01-Piece-des-Voies-animated.glb | bones=2 | clips=3
+OK WAGORA-Objet-02-Cadeau-du-Sillage-animated.glb | bones=3 | clips=3
+OK WAGORA-Objet-03-Coeur-Orvin-animated.glb | bones=2 | clips=3
+OK WAGORA-Objet-04-Prisme-Nim-animated.glb | bones=3 | clips=3
+OK WAGORA-Objet-05-Cle-de-Gare-animated.glb | bones=2 | clips=3
+OK WAGORA-Objet-06-Engrenage-Ancien-animated.glb | bones=2 | clips=3
+OK WAGORA-Objet-07-Cristal-Echo-animated.glb | bones=2 | clips=3
+OK WAGORA-Objet-08-Coffre-des-Voies-animated.glb | bones=3 | clips=4
+OK WAGORA-Objet-09-Carte-Fragmente-animated.glb | bones=2 | clips=3
+OK WAGORA-Objet-10-Relique-Horizon-animated.glb | bones=4 | clips=3
+RESULT models=20 clips=111 errors=0

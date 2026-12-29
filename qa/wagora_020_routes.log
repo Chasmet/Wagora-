@@ -1,0 +1,23 @@
+Godot Engine v4.8.stable.official.6b1d9928d - https://godotengine.org
+
+WAGORA — Mesures déterministes des parcours dans Godot 4.8-stable (official)
+Distances de progression de Route.gd, du départ jusqu’à l’arrêt, hors marges.
+Temps de conduite calculé à 13.5 m/s (48.6 km/h), sans freinage, arrêts, boss ni scènes.
+CH | Secteurs | Distance (m) | Temps (min:s) | Événements | Barrières | Virages | Rampes
+01 |        8 |       5521.9 |          6:49 |         82 |        16 |     197 |    328
+02 |        8 |       5721.1 |          7:04 |         82 |        14 |     209 |    332
+03 |        8 |       5870.9 |          7:15 |         82 |        16 |     206 |    366
+04 |        8 |       6094.3 |          7:31 |         92 |        18 |     212 |    355
+05 |        8 |       6326.1 |          7:49 |         92 |        18 |     229 |    377
+06 |        8 |       6539.6 |          8:04 |         93 |        19 |     229 |    401
+07 |        8 |       6681.1 |          8:15 |         99 |        20 |     238 |    375
+08 |        8 |       6904.0 |          8:31 |        100 |        20 |     240 |    448
+09 |        8 |       7124.1 |          8:48 |        101 |        19 |     262 |    445
+10 |        8 |       7326.9 |          9:03 |        110 |        21 |     255 |    457
+Total — 80 secteurs distincts, 64109.8 m, 79:09 de conduite à vitesse constante, 933 événements dont 181 barrières, 2277 virages et 3884 rampes.
+30 inversions 3D
+Plage par secteur — 643.5 à 999.4 m. Distances minimales — départ 57.0 m, entre événements 35.0 m, avant arrêt 69.0 m.
+Sans barrière intermédiaire — CH02/S4, CH02/S7, CH05/S4
+Portée — géométrie, ordre des événements, dégagement des bifurcations et de l’arrivée, séquences des boss.
+Les transitions, les sauvegardes et la durée réelle d’une partie demandent un essai du jeu.
+WAGORA_ROUTE_PASS
