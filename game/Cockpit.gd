@@ -35,6 +35,9 @@ var _bursts := [0.0,0.0,0.0,0.0]
 var _pressed := [false,false,false,false]
 var _data := {}
 var _time := 0.0
+var _redraw_elapsed:=0.0
+var _pending_redraw:=false
+var low_overhead:=false
 var _s := 1.0
 var _origin := Vector2.ZERO
 var _height := 360.0
@@ -135,7 +138,8 @@ func _notification(what:int) -> void:
 
 func sync(data:Dictionary) -> void:
  _data = data.duplicate()
- queue_redraw()
+ if low_overhead:_pending_redraw=true
+ else:queue_redraw()
 
 func _key_held(key:int) -> bool:
  return _keys.has(key)
@@ -238,7 +242,12 @@ func _process(dt:float) -> void:
   if _bursts[i]>0.0:
    _bursts[i]=maxf(0.0,float(_bursts[i])-dt*4.4)
    dirty=true
- if dirty:queue_redraw()
+ if low_overhead:
+  _redraw_elapsed+=dt
+  _pending_redraw=_pending_redraw or dirty
+  if _pending_redraw and _redraw_elapsed>=0.075:
+   _redraw_elapsed=0.0;_pending_redraw=false;queue_redraw()
+ elif dirty:queue_redraw()
 
 func _disc(c:Vector2,r:float,tex:Texture2D) -> void:
  var pos := PackedVector2Array()

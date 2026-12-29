@@ -36,6 +36,13 @@ func populate(w,ch:int,path_length:float,quality:int=0)->void:
    var offset:float=side_sign*rng.randf_range(4.7,7.2)
    var d:float=clampf(center+(float(i)-0.5)*4.0+rng.randf_range(-1.5,1.5),5.0,length_m-5.0)
    var ap=model.find_child("AnimationPlayer",true,false) as AnimationPlayer
+   # Configure shared clips once, before playback. Switching state never edits a playing resource.
+   if is_instance_valid(ap):
+    ap.clear_cache_on_stop=false
+    for clip in ["Idle","Move","Feed","Rest","Social","Flee","Alert"]:
+     if ap.has_animation(clip):
+      var anim=ap.get_animation(clip)
+      if anim.loop_mode!=Animation.LOOP_LINEAR:anim.loop_mode=Animation.LOOP_LINEAR
    var lamp:OmniLight3D=null
    if bool(s.luminous):
     lamp=OmniLight3D.new();lamp.name="Bioluminescence";lamp.light_color=Color(str(s.accent))
@@ -47,12 +54,12 @@ func populate(w,ch:int,path_length:float,quality:int=0)->void:
     "phase":rng.randf()*TAU,"state":"Idle","timer":rng.randf_range(1.0,5.0),"active":false,"yaw":rng.randf()*TAU}
    creatures.append(entry);_place(entry,0.0);_play(entry,"Idle")
    actor.visible=false
+   if is_instance_valid(ap):ap.pause()
  # No uncontrolled spawns or NPC slots; all actors are disposed with their world.
 func _play(e:Dictionary,name:String)->void:
  var ap:AnimationPlayer=e.ap
  if not is_instance_valid(ap) or not ap.has_animation(name):return
  if ap.current_animation==name and ap.is_playing():return
- ap.get_animation(name).loop_mode=Animation.LOOP_LINEAR
  ap.play(name,0.22)
  ap.speed_scale=0.85+float(e.scale)*0.15
 
@@ -142,7 +149,7 @@ func tick(dt:float,focus:Vector3,player_d:float,quality:int)->void:
  # Mobile lighting budget: only nearest 3/2/1 shadowless lights; emissive meshes
  # remain visible on every luminous animal even when real lights are disabled.
  nearest.sort_custom(func(a,b):return float(a.dist)<float(b.dist))
- var budget:int=3 if profile==0 else 2 if profile==1 else 1 if profile==2 else 0
+ var budget:int=0 if world.safe_mobile else 3 if profile==0 else 2 if profile==1 else 1 if profile==2 else 0
  for i in range(mini(budget,nearest.size())):
   var data=nearest[i];data.light.visible=true
   data.light.light_energy=0.61+0.18*sin(clock*2.7+float(data.phase))

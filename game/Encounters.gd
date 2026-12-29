@@ -47,7 +47,7 @@ func prepare(w,ch:int,sector:int)->void:
   if score>best:best=score;marker=m
  if marker<0:return
  position=w.position_at(marker);rotation.y=w.heading_at(marker)
- _build()
+ if not world.safe_mobile:_build()
 
 func tick(d:float,dt:float)->void:
  if _done or marker<0:return
@@ -70,8 +70,8 @@ func tick(d:float,dt:float)->void:
    if chapter in [0,5,9] and world.has_method("fire_at"):
     world.fire_at(position+Vector3.UP*3.0)
    world.impact(0.38 if chapter!=9 else 0.62)
-   world.burst(position+Vector3.UP*3.0,true)
- _animate(t)
+   if not world.safe_mobile:world.burst(position+Vector3.UP*3.0,true)
+ if not world.safe_mobile:_animate(t)
 
 func _end()->void:
  _done=true;hide()

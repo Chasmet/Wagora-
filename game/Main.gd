@@ -2,7 +2,7 @@ extends Control
 const WorldScript=preload("res://game/World.gd")
 const Chapters=preload("res://game/Chapters.gd")
 const Saves=preload("res://game/SaveStore.gd")
-const VERSION="0.3.1"
+const VERSION="0.3.5"
 const GAME_FRACTION=0.62
 const RELEASE_API="https://api.github.com/repos/Chasmet/Wagora-/releases/latest"
 const LOGO=preload("res://assets/ui/assets/WAGORA-Logo.png")
@@ -92,8 +92,84 @@ var safe_mobile=false
 var render_resize_pending=false
 var ambient:AudioStreamPlayer
 var wheels:AudioStreamPlayer
-var fx:AudioStreamPlayer
+var fixed_sounds:Dictionary={}
+var sound_last:Dictionary={}
 var update_clock=0.0
+const DIAG_PATH="user://wagora-stability-"
+var diag_clock=0.0
+var diag_sequence=0
+var diag_run=0.0
+var diag_events:Array[Dictionary]=[]
+var diag_previous:Dictionary={}
+var diag_android_exits:Dictionary={}
+# Read Android's own exit records only when the user opens diagnostics.
+# No permission, networking or access to other packages is needed.
+func _android_exit_info()->Dictionary:
+ if not OS.has_feature("android"):return {"status":"not_android"}
+ if not Engine.has_singleton("AndroidRuntime") or not Engine.has_singleton("JavaClassWrapper"):return {"status":"bridge_unavailable"}
+ var bridge=Engine.get_singleton("JavaClassWrapper")
+ var sdk=bridge.wrap("android.os.Build$VERSION")
+ if sdk==null or int(sdk.SDK_INT)<30:return {"status":"requires_api_30"}
+ var runtime=Engine.get_singleton("AndroidRuntime")
+ var context=runtime.getApplicationContext()
+ if context==null:return {"status":"context_unavailable"}
+ var manager=context.getSystemService("activity")
+ if manager==null or bridge.get_exception()!=null:return {"status":"service_unavailable"}
+ var records=manager.getHistoricalProcessExitReasons("com.sync30.wagora",0,8)
+ if records==null or bridge.get_exception()!=null:return {"status":"exit_query_failed"}
+ var out:Array[Dictionary]=[]
+ # Avoid Java List.get colliding with Godot Object.get.
+ var list=records if records is Array else records.toArray()
+ if not list is Array or bridge.get_exception()!=null:return {"status":"exit_list_unavailable"}
+ var trace_count=0
+ for i in range(mini(list.size(),8)):
+  var record=list[i]
+  if record==null:continue
+  var reason:int=int(record.getReason())
+  var names={0:"unknown",1:"exit_self",2:"signaled",3:"low_memory",4:"crash_java",5:"crash_native",6:"anr",7:"initialization_failure",8:"permission_change",9:"excessive_resource_usage",10:"user_requested",11:"user_stopped",12:"dependency_died",13:"other",14:"freezer",15:"package_state_change",16:"package_updated"}
+  out.append({"reason":reason,"type":names.get(reason,"other"),"signal_or_status":int(record.getStatus()),"timestamp_ms":int(record.getTimestamp()),"pss_kb":int(record.getPss()),"rss_kb":int(record.getRss())})
+  if reason==5 and int(sdk.SDK_INT)>=33 and trace_count<2:
+   out[-1]["native_trace"]=preload("res://game/NativeTrace.gd").read_record(record,bridge)
+   trace_count+=1
+ return {"status":"ok","records":out}
+
+func _diag_begin()->void:
+ diag_run=Time.get_unix_time_from_system()
+ for i in 2:
+  var path=DIAG_PATH+str(i)+".json"
+  if not FileAccess.file_exists(path):continue
+  var data=JSON.parse_string(FileAccess.get_file_as_string(path))
+  if data is Dictionary and float(data.get("run",0))>=float(diag_previous.get("run",0)):
+   if float(data.get("run",0))>float(diag_previous.get("run",0)) or int(data.get("seq",0))>int(diag_previous.get("seq",0)):diag_previous=data
+ _diag("launch")
+func _diag(event:String,write:bool=true)->void:
+ if not safe_mobile:return
+ diag_events.append({"event":event,"ms":Time.get_ticks_msec(),"ch":ch+1,"sector":sector+1,"d":snappedf(d,.01),"coins":coins,"phase":phase,"paused":paused})
+ if diag_events.size()>32:diag_events.pop_front()
+ if not write:return
+ diag_sequence+=1
+ var data={"version":VERSION,"run":diag_run,"seq":diag_sequence,"renderer":RenderingServer.get_current_rendering_method(),"nodes":Performance.get_monitor(Performance.OBJECT_NODE_COUNT),"objects":Performance.get_monitor(Performance.OBJECT_COUNT),"static_mb":snappedf(Performance.get_monitor(Performance.MEMORY_STATIC)/1048576.0,.1),"video_mb":snappedf(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED)/1048576.0,.1),"draw_calls":Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),"fps":Engine.get_frames_per_second(),"events":diag_events}
+ var f=FileAccess.open(DIAG_PATH+str(diag_sequence%2)+".json",FileAccess.WRITE)
+ if f:f.store_string(JSON.stringify(data));f.flush();f.close()
+func diagnostic_text()->String:
+ return JSON.stringify({"version_now":VERSION,"previous":diag_previous,"current":diag_events,"android_exit_history":diag_android_exits,"renderer_now":RenderingServer.get_current_rendering_method()}, "  ")
+func crash_summary()->String:
+ var events=diag_previous.get("events",[])
+ var report={"version_now":VERSION,"previous_version":diag_previous.get("version",""),"last_events":events.slice(-3),"android_status":diag_android_exits.get("status",""),"native_crashes":[]}
+ for record in diag_android_exits.get("records",[]):
+  if record.reason==5:
+   report.native_crashes.append(record)
+   if report.native_crashes.size()==2:break
+ return JSON.stringify(report)
+func show_diagnostic()->void:
+ diag_android_exits=_android_exit_info()
+ var m=open_modal("Diagnostic stabilité")
+ m.add_child(label("Journal local du jeu et des derniers arrêts Android. Aucun envoi automatique.",15))
+ var field=TextEdit.new();field.text=diagnostic_text();field.editable=false;field.custom_minimum_size.y=280;field.wrap_mode=TextEdit.LINE_WRAPPING_BOUNDARY;m.add_child(field)
+ m.add_child(button("Copier le rapport de plantage",func():DisplayServer.clipboard_set(crash_summary()),54,true))
+ m.add_child(button("Copier le diagnostic complet",func():DisplayServer.clipboard_set(diagnostic_text()),49))
+ m.add_child(button("Réglages",show_settings))
+
 func _ready()->void:
  qa_mode=OS.get_cmdline_user_args().has("--test")
  safe_mobile=OS.has_feature("android") or OS.get_cmdline_user_args().has("--android-safe-test")
@@ -112,22 +188,36 @@ func _ready()->void:
  flag=ChapterFlag.new();stack.add_child(flag);flag.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT);flag.hide()
  flag.finished.connect(_after_flag);flag.narration_cue.connect(_announce)
  show_home()
+ if safe_mobile:_diag_begin()
  update_req=HTTPRequest.new();add_child(update_req);update_req.timeout=12.0
  update_req.request_completed.connect(_update_result)
  if settings.auto_update and not qa_mode:call_deferred("check_update")
+# Use only the stream's built-in loop. No PCM endpoints or finished/replay callbacks.
+func _audio_clip(cue:String,repeating:bool)->AudioStreamOggVorbis:
+ var path="res://game/audio/"+cue+".ogg"
+ var stream:AudioStreamOggVorbis
+ if FileAccess.file_exists(path+".import"):
+  stream=load(path) as AudioStreamOggVorbis
+ else:
+  stream=AudioStreamOggVorbis.load_from_file(path)
+ if stream!=null and stream.loop!=repeating:stream.loop=repeating
+ return stream
 func setup_audio()->void:
- ambient=AudioStreamPlayer.new();ambient.stream=load("res://game/audio/wind.wav");add_child(ambient)
- wheels=AudioStreamPlayer.new();wheels.stream=load("res://game/audio/wheels.wav");add_child(wheels)
- fx=AudioStreamPlayer.new();add_child(fx)
- ambient.finished.connect(func():
-  if running:ambient.play()
- )
- wheels.finished.connect(func():
-  if running:wheels.play()
- )
+ ambient=AudioStreamPlayer.new();add_child(ambient)
+ wheels=AudioStreamPlayer.new();wheels.stream=_audio_clip("wheels",true);add_child(wheels)
+ for cue in ["pulse","collect","impact"]:
+  var player=AudioStreamPlayer.new()
+  player.stream=_audio_clip(cue,false)
+  player.max_polyphony=3 if cue=="collect" else 1
+  add_child(player);fixed_sounds[cue]=player
 func sfx(name:String)->void:
- if not is_instance_valid(fx):return
- fx.stream=load("res://game/audio/"+name+".wav");fx.volume_db=linear_to_db(maxf(0.001,float(settings.sfx)/100));fx.play()
+ if not fixed_sounds.has(name) or fixed_sounds[name].stream==null:return
+ var player:AudioStreamPlayer=fixed_sounds[name]
+ var now=Time.get_ticks_msec()
+ if now-int(sound_last.get(name,-1000))<80:return
+ sound_last[name]=now
+ _diag("audio:"+name,false)
+ player.volume_db=linear_to_db(maxf(0.001,float(settings.sfx)/100));player.play()
 func make_theme()->Theme:
  var t=Theme.new();t.set_default_font_size(15)
  t.set_color("font_color","Label",CREAM)
@@ -184,7 +274,7 @@ func make_game()->void:
  render_image.stretch_mode=TextureRect.STRETCH_SCALE;render_image.mouse_filter=Control.MOUSE_FILTER_IGNORE
  game_view.add_child(render_image);render_image.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
  game_view.resized.connect(_resize_3d)
- dash=Cockpit.new();stack.add_child(dash)
+ dash=Cockpit.new();dash.low_overhead=safe_mobile;stack.add_child(dash)
  dash.anchor_top=GAME_FRACTION;dash.anchor_right=1;dash.anchor_bottom=1
  dash.jump_requested.connect(do_jump);dash.attack_requested.connect(attack);dash.interact_requested.connect(interact);dash.brake_requested.connect(brake_tap)
  alert_panel=PanelContainer.new();stack.add_child(alert_panel)
@@ -198,8 +288,8 @@ func render_target_for(logical:Vector2,physical_width:float)->Vector2i:
  var cap:float=1440.0
  var pixels:float=2400000.0
  if safe_mobile:
-  cap=[720.0,640.0,560.0,448.0][clampi(int(settings.graphics),0,3)]
-  pixels=720000.0
+  cap=[544.0,512.0,480.0,416.0][clampi(int(settings.graphics),0,3)]
+  pixels=400000.0
  var factor:float=minf(1.0,minf(cap/maxf(1.0,desired.x),sqrt(pixels/maxf(1.0,desired.x*desired.y))))
  # Preserve aspect ratio; no independent axis minimum or supersampling on mobile.
  return Vector2i((desired*factor).max(Vector2(2,2)))
@@ -221,6 +311,9 @@ func make_overlay()->void:
 func open_modal(title:String)->VBoxContainer:
  for child in overlay.get_children():overlay.remove_child(child);child.queue_free()
  overlay.show();paused=true;lock_modal=false;dash.set_input_enabled(false)
+ if running and safe_mobile:sub.render_target_update_mode=SubViewport.UPDATE_DISABLED
+ if running:_diag("pause:"+title)
+ if running and is_instance_valid(world):world.process_mode=Node.PROCESS_MODE_DISABLED
  var panel=PanelContainer.new();overlay.add_child(panel);panel.anchor_left=0.055;panel.anchor_right=0.945;panel.anchor_top=0.09;panel.anchor_bottom=0.91;panel.add_theme_stylebox_override("panel",style(INK,GOLD,18))
  var body=vbox(panel,8)
  var head=hbox(body);var t=label(title,23);t.size_flags_horizontal=Control.SIZE_EXPAND_FILL;head.add_child(t);var b=button("×",close_modal,45);b.custom_minimum_size.x=48;b.size_flags_horizontal=Control.SIZE_SHRINK_END;head.add_child(b);b.name="Close"
@@ -229,12 +322,28 @@ func open_modal(title:String)->VBoxContainer:
  return modal
 func close_modal()->void:
  if lock_modal:return
+ if running and is_instance_valid(world):world.process_mode=Node.PROCESS_MODE_INHERIT
  overlay.hide();paused=false;dash.set_input_enabled(can_drive())
+ if running:sub.render_target_update_mode=SubViewport.UPDATE_WHEN_VISIBLE;_diag("resume")
+func _dispose_world()->void:
+ # No queued old world while another 1500-node world is constructed.
+ if is_instance_valid(world):
+  var old:Node=world
+  world=null;sequence=null
+  old.process_mode=Node.PROCESS_MODE_DISABLED
+  old.get_parent().remove_child(old)
+  old.free()
+func _dispose_council()->void:
+ if is_instance_valid(council):
+  var old:Node=council
+  council=null;council_cam=null
+  old.get_parent().remove_child(old)
+  old.free()
 func show_home()->void:
  running=false;paused=false;cinematic=false;finale=false;lock_modal=false;dash.set_input_enabled(false);flag.hide();voice.stop();alert_panel.hide()
  if is_instance_valid(ambient):ambient.stop()
  if is_instance_valid(wheels):wheels.stop()
- home.show();game_view.hide();dash.hide();overlay.hide()
+ home.show();game_view.hide();dash.hide();overlay.hide();sub.render_target_update_mode=SubViewport.UPDATE_DISABLED
  if cut_panel:cut_panel.hide()
  var cbtn=home.find_child("Continue",true,false) as Button
  var s=Saves.latest()
@@ -242,8 +351,8 @@ func show_home()->void:
  if s>0:
   var data=Saves.load_slot(s)
   cbtn.text=("BILAN   ·   CHAPITRE %02d" % (data.chapter+1)) if data.phase=="pending" else "CONTINUER   ·   CH. %02d   /   ÉTAPE %d" % [data.chapter+1,data.sector+1]
- if is_instance_valid(world):sub.remove_child(world);world.queue_free();world=null
- if is_instance_valid(council):sub.remove_child(council);council.queue_free();council=null
+ _dispose_world()
+ _dispose_council()
 
 func continue_game()->void:
  var s=Saves.latest()
@@ -285,6 +394,8 @@ func load_settings()->void:
  if safe_mobile and int(settings.stability_rev)<1:
   settings.graphics=2;settings.fps=30;settings.stability_rev=1
   store_settings()
+ if safe_mobile and int(settings.stability_rev)<2:
+  settings.vibrate=false;settings.stability_rev=2;store_settings()
 func store_settings()->void:
  var cf=ConfigFile.new()
  for k in settings:cf.set_value("settings",k,settings[k])
@@ -318,6 +429,7 @@ func show_settings()->void:
  m.add_child(label("AUDIO",13,GOLD))
  for pair in [["Ambiance","music"],["Effets sonores","sfx"]]:
   row=hbox(m);l=label(pair[0]);l.custom_minimum_size.x=145;row.add_child(l);var sl=HSlider.new();sl.max_value=100;sl.value=float(settings[pair[1]]);sl.size_flags_horizontal=Control.SIZE_EXPAND_FILL;row.add_child(sl);sl.value_changed.connect(func(v):settings[pair[1]]=v;store_settings())
+ if safe_mobile:m.add_child(button("Diagnostic stabilité",show_diagnostic,49))
  m.add_child(label("MISES À JOUR",13,GOLD));m.add_child(label("Version actuelle : "+VERSION,14))
  var au=CheckButton.new();au.text="Vérification automatique";au.button_pressed=bool(settings.auto_update);m.add_child(au);au.toggled.connect(func(on):settings.auto_update=on;store_settings())
  update_status=label("Canal GitHub Releases · "+("Vérification en cours…" if update_check_busy else "Vérifiez les mises à jour."),13,MUTED);m.add_child(update_status);m.add_child(button("Vérifier les mises à jour",check_update,49))
@@ -410,8 +522,10 @@ func start_game(s:int,data:Dictionary,opening:bool=false)->void:
  speed=float(data.get("entry_speed",0));cruise_active=true;brake_latch=false;nim_cooldown=8;mode_foot=false;running=false;finale=false;cinematic=false;paused=false;lock_modal=false
  beat=0;beat_ok=false;jump_timer=0;jump_value=0;pulse=0;toast_left=0;alert_left=0;next_save=7;loop_started=false
  dash.set_input_enabled(false);flag.hide();home.hide();overlay.hide();game_view.show();cut_panel.hide();alert_panel.hide();voice.stop()
- if is_instance_valid(world):sub.remove_child(world);world.queue_free();world=null
- if is_instance_valid(council):sub.remove_child(council);council.queue_free();council=null
+ sub.render_target_update_mode=SubViewport.UPDATE_WHEN_VISIBLE
+ _diag("before_world_build")
+ _dispose_world()
+ _dispose_council()
  if phase=="complete":
   running=true;show_council();return
  world=WorldScript.new();world.safe_mobile=safe_mobile;sub.add_child(world);world.create(ch,clampi(int(settings.graphics),0,3),sector)
@@ -426,15 +540,15 @@ func start_game(s:int,data:Dictionary,opening:bool=false)->void:
  for e in world.world_events:
   if not e.done and e.kind=="gate":d=minf(d,e.d-2.0)
  foot_d=d;world.camera_first=true;world.update_scene(d,0,0,false,world.bypass(d,junction_choice),0,d,2)
+ _diag("world_built")
  apply_settings();running=true
  if ambient_ch!=ch:
-  var sound=AudioStreamWAV.load_from_file("res://game/audio/biome_%02d.wav"%(ch+1))
-  if sound:
-   sound.loop_mode=AudioStreamWAV.LOOP_FORWARD;sound.loop_begin=0;sound.loop_end=int(sound.get_length()*sound.mix_rate)
-   ambient.stop();ambient.stream=sound
+  var sound=_audio_clip("biome_%02d"%(ch+1),true)
+  ambient.stop()
+  ambient.stream=sound if sound!=null else _audio_clip("wind",true)
   ambient_ch=ch
- if not ambient.playing:ambient.play()
- if not wheels.playing:wheels.play()
+ if ambient.stream and not ambient.playing:ambient.play()
+ if wheels.stream and not wheels.playing:wheels.play()
  if phase=="pending":summary_screen();return
  if phase=="flag":
   cinematic=true;dash.hide();game_view.anchor_bottom=1.0;flag.start(ch,Chapters.TITLES[ch]);save_game()
@@ -457,6 +571,7 @@ func advance_sector()->void:
  if sector>=7:return
  var v:float=maxf(5.0,speed)
  start_game(slot,{"chapter":ch,"sector":sector+1,"driving":driving,"coins":coins,"energy":energy,"health":minf(health+12,100),"entry_speed":v})
+ save_game();_diag("sector_saved")
  banner("Secteur %d/8 · %s"%[sector+1,Story.NAMES[ch][sector]],2.2)
 func save_game()->bool:
  if not running or not is_instance_valid(world):return false
@@ -511,7 +626,7 @@ func finish_cut()->void:
 func show_council()->void:
  # Real GLB room and five separate V2 models; prototype final native 3D sequence.
  finale=true;cinematic=true;cut_time=0;cut_panel.show();dash.hide();game_view.anchor_bottom=1
- if is_instance_valid(world):sub.remove_child(world);world.queue_free();world=null
+ _dispose_world()
  council=Node3D.new();sub.add_child(council)
  var helper=WorldScript.new();council.add_child(helper)
  helper.spawn_asset("res://assets/glb/orbital/WAGORA-Elytron-Salle-du-Conseil-animated.glb",council,Vector3.ZERO,0,Vector3.ONE,"Ambiance")
@@ -550,10 +665,13 @@ func attack()->void:
  fire(e.node.position+Vector3.UP*0.99)
  clear_event(e);coins+=3;notify("Nim a dégagé la voie.  +3 pièces")
 func fire(target:Vector3)->void:
+ _diag("attack_begin",false)
  pulse=0.65;energy=maxf(0,energy-15);world.fire_at(target);sfx("pulse")
  world.burst(target,not settings.effects)
+ _diag("attack_end")
 func clear_event(e:Dictionary)->void:
- e.done=true;e.node.hide()
+ e.done=true;e.node.hide();e.node.process_mode=Node.PROCESS_MODE_DISABLED
+ _diag("event_cleared:"+str(e.kind)+":"+str(e.d),false)
 func gate_hint(e:Dictionary)->String:
  match e.type:
   "switch":return "Agir · ouvrir l’aiguillage"
@@ -584,6 +702,7 @@ func interact()->void:
  e.done=true;coins+=4;health=minf(100,health+6);cruise_active=true
  notify("Passage ouvert · +4 pièces");save_game()
 func damage(points:int)->void:
+ _diag("damage:"+str(points),false)
  health-=points;world.impact(0.87);sfx("impact")
  if settings.vibrate and OS.has_feature("android"):Input.vibrate_handheld(44)
  if health>0:
@@ -652,7 +771,8 @@ func step_route(dt:float)->void:
    else:coins+=2;notify("Bien joué !  +2 pièces")
  for it in world.items:
   if not it.done and absf(d-float(it.d))<1.17:
-   it.done=true;it.node.hide();coins+=it.value;sfx("collect")
+   _diag("pickup:"+str(it.d),false)
+   it.done=true;it.node.hide();it.node.process_mode=Node.PROCESS_MODE_DISABLED;coins+=it.value;sfx("collect")
    if it.value>1:energy=100;health=minf(100,health+8)
  if at_finish():
   if sector<7:
@@ -741,6 +861,8 @@ func _process(dt:float)->void:
   update_clock+=dt
   if update_clock>=900.0:update_clock=0.0;check_update()
  if not running:return
+ diag_clock+=dt
+ if diag_clock>=1.0:diag_clock=0.0;_diag("heartbeat")
  ambient.volume_db=linear_to_db(maxf(0.001,float(settings.music)/100))-8.0+sin(d*0.013+ch)*1.5
  ambient.pitch_scale=0.88+float(ch%4)*0.065+sin(d*0.002)*0.035
  wheels.volume_db=linear_to_db(maxf(0.001,float(settings.sfx)/100*clampf(speed/14,0,1)))-8 if not paused else -75
@@ -771,7 +893,10 @@ func _process(dt:float)->void:
  if mode_foot:
   foot_d=clampf(foot_d-dash.stick.y*dt*3.5,maxf(3,d-6),minf(world.total-15,d+6))
   foot_side=clampf(foot_side-dash.stick.x*dt*3.2,-2.0,2.0)
- elif not at_finish():step_route(dt)
+ elif not at_finish():
+  var old_world=world
+  step_route(dt)
+  if not is_instance_valid(old_world) or old_world!=world:return
  elif sector==7:boss_step(dt)
  else:advance_sector()
  if not can_drive():return
@@ -810,6 +935,7 @@ func _notification(what:int)->void:
  if what==NOTIFICATION_WM_GO_BACK_REQUEST:back()
  if what==NOTIFICATION_APPLICATION_PAUSED or what==NOTIFICATION_APPLICATION_FOCUS_OUT:
   dash.clear_input()
+  if running:_diag("background")
   if running and not finale:save_game()
   if can_drive():show_pause()
 

@@ -7,6 +7,8 @@ var loop=preload("res://game/Loop.gd").new()
 var biome
 var sector=0
 var rail_nodes=[]
+var rail_batches:Array[Dictionary]=[]
+var rail_templates:Dictionary={}
 var mile_index:PackedInt32Array=[]
 var next_cull=-100.0
 var next_boss_move=""
@@ -120,8 +122,9 @@ func play_animation(root:Node,desired:String,loop:bool=true)->void:
   var names=p.get_animation_list()
   if names.is_empty():return
   desired=names[0]
- if p.current_animation==desired and p.is_playing():return
- p.get_animation(desired).loop_mode=Animation.LOOP_LINEAR if loop else Animation.LOOP_NONE
+ if p.assigned_animation==desired and (p.is_playing() or not loop):return
+ var mode=Animation.LOOP_LINEAR if loop else Animation.LOOP_NONE
+ if p.get_animation(desired).loop_mode!=mode:p.get_animation(desired).loop_mode=mode
  p.play(desired,0.22)
 
 func create(ch:int,quality:int=0,zone:int=0)->void:
@@ -149,7 +152,7 @@ func setup_light()->void:
  e.fog_sky_affect=0.10
  env.environment=e;add_child(env)
  sun=DirectionalLight3D.new();sun.rotation_degrees=Vector3(-37,-34,0);sun.light_color=Chapters.LIGHT[chapter]
- sun.light_energy=1.35;sun.shadow_enabled=graphic_profile<3;sun.directional_shadow_max_distance=32 if safe_mobile else 75 if graphic_profile==0 else 40
+ sun.light_energy=1.35;sun.shadow_enabled=not safe_mobile and graphic_profile<3;sun.directional_shadow_max_distance=32 if safe_mobile else 75 if graphic_profile==0 else 40
  add_child(sun)
  flash=OmniLight3D.new();flash.light_color=Color("#ffb05e");flash.omni_range=7;flash.light_energy=0;add_child(flash)
 
@@ -171,40 +174,100 @@ func build_rails()->void:
    rail_nodes.append(null)
    continue
   var kind="Rail-Courbe" if seg.curve!=0 else "Rail-Rampe" if slope!=0 else "Rail-Droit"
+  # Static rail pieces share meshes. Batch by track interval, kind and
+  # orientation. Mirrored curves stay independent because negative-scale
+  # instances have different winding on GLES3.
+  if safe_mobile and seg.curve!=-1:
+   var mesh=_rail_mesh(kind)
+   if mesh:
+    var rail_pos:Vector3=origin
+    var yaw:float=angle
+    if slope<0:
+     yaw+=PI;rail_pos+=Vector3(0,slope,8).rotated(Vector3.UP,angle)
+    var bucket:int=i/12
+    var k=kind+"_"+str(bucket)
+    if not rail_templates.has(k):
+     rail_templates[k]={"mesh":mesh,"transforms":[],"start":float(seg.start),"end":float(seg.start)+float(seg.length)}
+    var rec:Dictionary=rail_templates[k]
+    rec.transforms.append(Transform3D(Basis(Vector3.UP,yaw),rail_pos))
+    rec.end=float(seg.start)+float(seg.length)
+    rail_nodes.append(null)
+    continue
   var rail=spawn_asset(Chapters.world_path(chapter,kind),scenery,origin,angle)
   if rail:
    if seg.curve==-1:rail.scale.x=-1
    if slope<0:
     rail.rotation.y=angle+PI
     rail.position=origin+Vector3(0,slope,8).rotated(Vector3.UP,angle)
-   rail_nodes.append(rail)
+  # Preserve indices even if an asset is missing.
+  rail_nodes.append(rail)
+ if safe_mobile:_commit_rail_batches()
  loop.build(self)
  branch_start=total*0.43
  # Native rail mesh creates a bypass at the junction. The route reconnects smoothly.
  branch_mesh=Node3D.new();scenery.add_child(branch_mesh)
  var rail_mat=material(Color("#bead86"),0.32,0.65)
  var timber=material(Color("#6c4d34"))
- for i in range(24):
-  var d=branch_start+float(i)*1.0
-  var a=position_at(d)+right_at(d)*bypass(d,1)
-  var b=position_at(d+1.0)+right_at(d+1.0)*bypass(d+1.0,1)
-  var heading=(b-a).normalized()
-  for side in [-0.62,0.62]:
-   var off=Vector3(heading.z,0,-heading.x)*side
-   beam(branch_mesh,a+off+Vector3.UP*0.08,b+off+Vector3.UP*0.08,0.08,rail_mat)
-  var tie=box_mesh(Vector3(1.9,0.12,0.26),timber)
-  branch_mesh.add_child(tie);tie.position=a-Vector3.UP*0.12;tie.rotation.y=atan2(heading.x,heading.z)
- # A second bypass on the left gives a real two-choice route.
- for i in range(24):
-  var d=branch_start+float(i)
-  var a=position_at(d)+right_at(d)*bypass(d,-1)
-  var b=position_at(d+1.0)+right_at(d+1.0)*bypass(d+1.0,-1)
-  var heading=(b-a).normalized()
-  for side in [-0.62,0.62]:
-   var off=Vector3(heading.z,0,-heading.x)*side
-   beam(branch_mesh,a+off+Vector3.UP*0.08,b+off+Vector3.UP*0.08,0.08,rail_mat)
-  var tie=box_mesh(Vector3(1.9,0.12,0.26),timber)
-  branch_mesh.add_child(tie);tie.position=a-Vector3.UP*0.12;tie.rotation.y=atan2(heading.x,heading.z)
+ # Bypass contains 96 rail beams and 48 sleepers. Draw in two
+ # instanced batches instead of constructing 144 independent meshes.
+ var bypass_rails:Array[Transform3D]=[]
+ var bypass_ties:Array[Transform3D]=[]
+ for branch_side in [1,-1]:
+  for i in range(24):
+   var d=branch_start+float(i)
+   var a=position_at(d)+right_at(d)*bypass(d,branch_side)
+   var b=position_at(d+1.0)+right_at(d+1.0)*bypass(d+1.0,branch_side)
+   var heading=(b-a).normalized()
+   for side in [-0.62,0.62]:
+    var off=Vector3(heading.z,0,-heading.x)*side
+    var u=a+off+Vector3.UP*0.08
+    var v=b+off+Vector3.UP*0.08
+    if u.distance_squared_to(v)<=0.000001:continue
+    var orient=Basis.looking_at(v-u,Vector3.UP)
+    bypass_rails.append(Transform3D(orient.scaled_local(Vector3(.08,.08,u.distance_to(v))),(u+v)*.5))
+   var tie_basis=Basis(Vector3.UP,atan2(heading.x,heading.z))
+   bypass_ties.append(Transform3D(tie_basis.scaled_local(Vector3(1.9,.12,.26)),a-Vector3.UP*.12))
+ var cube=BoxMesh.new();cube.size=Vector3.ONE
+ _branch_batch(cube,rail_mat,bypass_rails)
+ _branch_batch(cube,timber,bypass_ties)
+func _branch_batch(mesh:Mesh,mat:Material,transforms:Array[Transform3D])->void:
+ var mm=MultiMesh.new();mm.transform_format=MultiMesh.TRANSFORM_3D;mm.mesh=mesh
+ mm.instance_count=transforms.size()
+ for i in mm.instance_count:mm.set_instance_transform(i,transforms[i])
+ var node=MultiMeshInstance3D.new();node.multimesh=mm;node.material_override=mat
+ if safe_mobile:node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+ branch_mesh.add_child(node)
+func _rail_mesh(kind:String)->Mesh:
+ var key="mesh_"+kind
+ if rail_templates.has(key):return rail_templates[key]
+ var path=Chapters.world_path(chapter,kind)
+ if not ResourceLoader.exists(path):return null
+ var scene=load(path) as PackedScene
+ if not scene:return null
+ var temp=scene.instantiate()
+ var parts=temp.find_children("*","MeshInstance3D",true,false)
+ var mesh:Mesh=null
+ if parts.size()==1:
+  var part:MeshInstance3D=parts[0]
+  # The imported rail mesh is identity-oriented at its root.
+  if part.transform.is_equal_approx(Transform3D.IDENTITY):
+   mesh=part.mesh
+   _improve_texture_filter(temp)
+ temp.free()
+ rail_templates[key]=mesh
+ return mesh
+func _commit_rail_batches()->void:
+ for k in rail_templates:
+  if k.begins_with("mesh_"):continue
+  var rec:Dictionary=rail_templates[k]
+  var mm=MultiMesh.new()
+  mm.transform_format=MultiMesh.TRANSFORM_3D;mm.mesh=rec.mesh
+  mm.instance_count=rec.transforms.size()
+  for i in mm.instance_count:mm.set_instance_transform(i,rec.transforms[i])
+  var instance=MultiMeshInstance3D.new();instance.multimesh=mm;instance.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+  scenery.add_child(instance)
+  rail_batches.append({"node":instance,"start":rec.start,"end":rec.end,"count":mm.instance_count})
+ rail_templates.clear()
 
 func segment_point(s:Dictionary,t:float)->Vector3:
  var c=float(s.curve);var local=Vector3(0,float(s.slope)*t,8*t)
@@ -287,7 +350,8 @@ func spawn_entities()->void:
   var side=0.0
   var k=0 if (i%15==8) else 1
   var holder=Node3D.new();holder.name="Objet_%02d"%i;scenery.add_child(holder);holder.position=position_at(at)+Vector3.UP*0.61
-  var item=spawn_asset(gifts[k],holder,Vector3.ZERO,heading_at(at),Vector3.ONE,"Idle")
+  var item=spawn_asset(gifts[k],holder,Vector3.ZERO,heading_at(at),Vector3.ONE,"" if safe_mobile else "Idle")
+  if safe_mobile and is_instance_valid(item):item.process_mode=Node.PROCESS_MODE_DISABLED
   if item:
    if sizes[k]==0.0:
     var bounds=mesh_bounds(item)
@@ -383,6 +447,8 @@ func cull(d:float)->void:
  for i in rail_nodes.size():
   if not rail_nodes[i]:continue
   var distance=float(segments[i].start)-d;rail_nodes[i].visible=distance>=-28 and distance<=158
+ for batch in rail_batches:
+  batch.node.visible=float(batch.end)-d>=-28 and float(batch.start)-d<=114
  for ev in world_events:
   var distance=float(ev.d)-d
   var opening=false
@@ -396,9 +462,11 @@ func cull(d:float)->void:
  branch_mesh.visible=absf(d-branch_start)<109
  fork.visible=absf(d-branch_start)<69 and d<branch_start+1
  arch.visible=total-d<124.0
- if is_instance_valid(boss):boss.visible=total-d<130.0
+ if is_instance_valid(boss):
+  boss.visible=total-d<130.0
+  boss.process_mode=Node.PROCESS_MODE_INHERIT if boss.visible else Node.PROCESS_MODE_DISABLED
 func burst(at:Vector3,enabled:bool)->void:
- if not enabled:return
+ if not enabled or safe_mobile:return
  spark_origin=at;flash.position=at+Vector3.UP*0.7
  flash.light_energy=0.0 if safe_mobile else 2.0
  burst_timer=.65
@@ -485,7 +553,7 @@ func update_scene(d:float,v:float,dt:float,on_foot:bool,offset:float,jump:float,
   var aim_yaw:float=heading_at(anchor_d)
   if motion.length_squared()>.06:aim_yaw=atan2(motion.x,motion.z)
   nim.rotation=Vector3(0,lerp_angle(nim.rotation.y,aim_yaw,minf(1,dt*4.5)),sin(time*2.1)*.09)
- nim_light.light_energy=(.65+sin(time*2.6)*.18+nim_cast*.6) if safe_mobile else 1.5+sin(time*2.6)*.38+nim_cast*2.0
+ nim_light.light_energy=0.0 if safe_mobile else 1.5+sin(time*2.6)*.38+nim_cast*2.0
  trail_cadence+=dt
  if reduced or graphic_profile>=3 or nim_state=="rest":
   for bead in trail_nodes:bead.hide()
@@ -501,7 +569,7 @@ func update_scene(d:float,v:float,dt:float,on_foot:bool,offset:float,jump:float,
   pulse_remaining=maxf(0,pulse_remaining-dt)
   if pulse_remaining<=0:pulse_beam.hide()
  nim_cast=maxf(0.0,nim_cast-dt)
- if nim_cast==0.0:play_animation(nim_model,anim)
+ if nim_cast==0.0:play_animation(nim_model,anim,anim!="Nim_Defensive_Attack")
 
  var vd=foot_d if on_foot else d
  cull(vd);biome.tick(dt,vd)
@@ -555,6 +623,6 @@ func update_scene(d:float,v:float,dt:float,on_foot:bool,offset:float,jump:float,
 
 func set_graphics(profile:int)->void:
  graphic_profile=profile
- if is_instance_valid(sun):sun.shadow_enabled=profile<3;sun.directional_shadow_max_distance=32 if safe_mobile else 75 if profile==0 else 38
+ if is_instance_valid(sun):sun.shadow_enabled=not safe_mobile and profile<3;sun.directional_shadow_max_distance=32 if safe_mobile else 75 if profile==0 else 38
  if is_instance_valid(env):env.environment.glow_enabled=profile<2 and not safe_mobile
 
