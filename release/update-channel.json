@@ -5,5 +5,9 @@
   "version_code": 5,
   "package": "com.sync30.wagora",
   "asset": "WAGORA-0.3.0-arm64.apk",
-  "certificate_sha256": "0b861b4f30c6ef92b9a4da7c8dc245ec9cc05152f6a481377a3ad0e8b96c4a67"
+  "certificate_sha256": "0b861b4f30c6ef92b9a4da7c8dc245ec9cc05152f6a481377a3ad0e8b96c4a67",
+  "available": true,
+  "download_url": "https://github.com/Chasmet/Wagora-/releases/download/v0.3.0/WAGORA-0.3.0-arm64.apk",
+  "sha256": "7b0f2ae7458246b093450c0dba45058b6faada305e798ec340fedf115cee8b14",
+  "bytes": 141080134
 }
