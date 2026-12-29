@@ -15,7 +15,14 @@ var nim_cast=0.0
 var nim_intercept_d=-1.0
 var nim_intercept_time=0.0
 var nim_state="scout"
-var nim_trail:CPUParticles3D
+var safe_mobile=false
+var trail_nodes:Array[MeshInstance3D]=[]
+var spark_nodes:Array[MeshInstance3D]=[]
+var spark_origin:Vector3
+var pulse_beam:MeshInstance3D
+var pulse_remaining=0.0
+var trail_cadence=0.0
+var trail_index=0
 var nim_lead=4.0
 var nim_lateral=2.2
 var nim_height=1.6
@@ -137,12 +144,12 @@ func setup_light()->void:
  e.background_mode=Environment.BG_SKY;e.sky=sky;e.ambient_light_source=Environment.AMBIENT_SOURCE_SKY
  e.ambient_light_color=Chapters.SKIES[chapter];e.ambient_light_energy=0.46
  e.tonemap_mode=Environment.TONE_MAPPER_FILMIC
- e.glow_enabled=graphic_profile<2;e.glow_intensity=0.65;e.glow_bloom=0.08
+ e.glow_enabled=graphic_profile<2 and not safe_mobile;e.glow_intensity=0.65;e.glow_bloom=0.08
  e.fog_enabled=true;e.fog_light_color=Chapters.SKIES[chapter];e.fog_density=0.0038 if chapter!=8 else 0.010
  e.fog_sky_affect=0.10
  env.environment=e;add_child(env)
  sun=DirectionalLight3D.new();sun.rotation_degrees=Vector3(-37,-34,0);sun.light_color=Chapters.LIGHT[chapter]
- sun.light_energy=1.35;sun.shadow_enabled=graphic_profile<3;sun.directional_shadow_max_distance=75 if graphic_profile==0 else 40
+ sun.light_energy=1.35;sun.shadow_enabled=graphic_profile<3;sun.directional_shadow_max_distance=32 if safe_mobile else 75 if graphic_profile==0 else 40
  add_child(sun)
  flash=OmniLight3D.new();flash.light_color=Color("#ffb05e");flash.omni_range=7;flash.light_energy=0;add_child(flash)
 
@@ -256,13 +263,19 @@ func spawn_entities()->void:
  var hm=material(Color(0.63,0.38,1.0,0.095),0.2,0,1.6);hm.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA;hm.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
  halo.material_override=hm;nim.add_child(halo);halo.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
  nim_light=OmniLight3D.new();nim_light.light_color=Color("#bea2ff");nim_light.omni_range=3.0;nim_light.light_energy=1.8;nim.add_child(nim_light)
- nim_trail=CPUParticles3D.new();nim.add_child(nim_trail);nim_trail.position=Vector3(0,0.07,-0.18)
- nim_trail.local_coords=false;nim_trail.amount=42;nim_trail.lifetime=0.88;nim_trail.emitting=true
- nim_trail.direction=Vector3(0,0.2,-1);nim_trail.spread=35;nim_trail.initial_velocity_min=.16;nim_trail.initial_velocity_max=.75
- nim_trail.gravity=Vector3(0,-.22,0);nim_trail.scale_amount_min=.38;nim_trail.scale_amount_max=1.1
+ # Reusable emissive geometry: no runtime particle allocation, frees or GPU emitters.
  var sparkle=SphereMesh.new();sparkle.radius=.045;sparkle.height=.09;sparkle.radial_segments=6;sparkle.rings=4
- sparkle.material=material(Color("#eac5ff"),0.27,0.0,2.1);nim_trail.mesh=sparkle
- var fade=Curve.new();fade.add_point(Vector2(0,0.85));fade.add_point(Vector2(.5,.52));fade.add_point(Vector2(1,0));nim_trail.scale_amount_curve=fade
+ sparkle.material=material(Color("#eac5ff"),0.27,0.0,2.1)
+ for i in range(8):
+  var bead=MeshInstance3D.new();bead.mesh=sparkle;bead.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+  add_child(bead);bead.hide();trail_nodes.append(bead)
+ var ember=SphereMesh.new();ember.radius=.075;ember.height=.15;ember.radial_segments=5;ember.rings=3
+ ember.material=material(Color("#ffbe6e"),0.5,0,1.5)
+ for i in range(12):
+  var spark=MeshInstance3D.new();spark.mesh=ember;spark.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+  add_child(spark);spark.hide();spark_nodes.append(spark)
+ pulse_beam=box_mesh(Vector3.ONE,material(Color("#ebbcff"),0.4,0,2.75));add_child(pulse_beam)
+ pulse_beam.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF;pulse_beam.hide()
  # Bunches of coins describe the curve rather than filling the vanishing point.
  var gifts=[GIFT,PIECE]
  var sizes=[0.0,0.0]
@@ -354,10 +367,13 @@ func fire_at(target:Vector3)->void:
  play_animation(nim_model,"Nim_Defensive_Attack",false)
  var from=nim.position
  if from.distance_to(target)<0.2:return
- var beam_fx=Node3D.new();add_child(beam_fx)
- beam(beam_fx,from,target,0.062,material(Color("#ebbcff"),0.4,0,2.75))
- var tw=create_tween()
- tw.tween_interval(0.16);tw.tween_callback(beam_fx.queue_free)
+ if not is_instance_valid(pulse_beam):return
+ pulse_beam.scale=Vector3.ONE
+ pulse_beam.position=(from+target)*0.5
+ var up=Vector3.UP if absf((target-from).normalized().dot(Vector3.UP))<0.98 else Vector3.RIGHT
+ pulse_beam.look_at(target,up)
+ pulse_beam.scale=Vector3(.062,.062,from.distance_to(target))
+ pulse_beam.show();pulse_remaining=.16
 func impact(kick:float)->void:
  shocks=kick
  kovi_action="Kovi_Hit_Reaction";kovi_action_time=0.72
@@ -383,11 +399,10 @@ func cull(d:float)->void:
  if is_instance_valid(boss):boss.visible=total-d<130.0
 func burst(at:Vector3,enabled:bool)->void:
  if not enabled:return
- flash.position=at+Vector3.UP*0.7;flash.light_energy=3.0;burst_timer=0.3
- var ps=CPUParticles3D.new();add_child(ps);ps.position=at;ps.amount=18;ps.lifetime=0.65;ps.one_shot=true;ps.emitting=true
- ps.direction=Vector3.UP;ps.spread=75;ps.initial_velocity_min=0.8;ps.initial_velocity_max=3.6;ps.gravity=Vector3(0,-5,0)
- var mesh=SphereMesh.new();mesh.radius=0.075;mesh.height=0.15;mesh.radial_segments=5;mesh.rings=3;mesh.material=material(Color("#ffbe6e"),0.5,0,1.5);ps.mesh=mesh
- get_tree().create_timer(1.0).timeout.connect(ps.queue_free)
+ spark_origin=at;flash.position=at+Vector3.UP*0.7
+ flash.light_energy=0.0 if safe_mobile else 2.0
+ burst_timer=.65
+ for spark in spark_nodes:spark.position=at;spark.scale=Vector3.ONE;spark.show()
 
 func update_scene(d:float,v:float,dt:float,on_foot:bool,offset:float,jump:float,foot_d:float,foot_side:float,reduced:bool=false)->void:
  time+=dt
@@ -470,8 +485,21 @@ func update_scene(d:float,v:float,dt:float,on_foot:bool,offset:float,jump:float,
   var aim_yaw:float=heading_at(anchor_d)
   if motion.length_squared()>.06:aim_yaw=atan2(motion.x,motion.z)
   nim.rotation=Vector3(0,lerp_angle(nim.rotation.y,aim_yaw,minf(1,dt*4.5)),sin(time*2.1)*.09)
- nim_light.light_energy=1.5+sin(time*2.6)*.38+nim_cast*2.0
- nim_trail.emitting=not reduced and graphic_profile<3 and nim_state!="rest"
+ nim_light.light_energy=(.65+sin(time*2.6)*.18+nim_cast*.6) if safe_mobile else 1.5+sin(time*2.6)*.38+nim_cast*2.0
+ trail_cadence+=dt
+ if reduced or graphic_profile>=3 or nim_state=="rest":
+  for bead in trail_nodes:bead.hide()
+ elif trail_cadence>=.075 and trail_nodes.size()>0:
+  trail_cadence=0.0
+  var bead=trail_nodes[trail_index];bead.position=nim.position+Vector3.UP*.07
+  bead.scale=Vector3.ONE;bead.show();trail_index=(trail_index+1)%trail_nodes.size()
+ for bead in trail_nodes:
+  if bead.visible:
+   bead.scale*=exp(-dt*3.5)
+   if bead.scale.x<.18:bead.hide()
+ if pulse_remaining>0:
+  pulse_remaining=maxf(0,pulse_remaining-dt)
+  if pulse_remaining<=0:pulse_beam.hide()
  nim_cast=maxf(0.0,nim_cast-dt)
  if nim_cast==0.0:play_animation(nim_model,anim)
 
@@ -515,11 +543,18 @@ func update_scene(d:float,v:float,dt:float,on_foot:bool,offset:float,jump:float,
  camera.h_offset=0 if reduced else shocks*0.095*sin(time*59.0)
  camera.v_offset=0 if reduced else shocks*0.081*cos(time*68.2)
  if burst_timer>0:
-  burst_timer-=dt;flash.light_energy=maxf(0,burst_timer*8)
- else:flash.light_energy=0
+  burst_timer=maxf(0,burst_timer-dt);flash.light_energy=0.0 if safe_mobile else burst_timer*3.0
+  var age:float=.65-burst_timer
+  for i in spark_nodes.size():
+   var spark=spark_nodes[i];var angle:float=float(i)*TAU/float(spark_nodes.size())
+   spark.position=spark_origin+Vector3(cos(angle)*age*2.4,maxf(-.25,age*(1.1+float(i%3)*.65)-2.5*age*age),sin(angle)*age*2.4)
+   spark.scale=Vector3.ONE*maxf(.08,burst_timer/.65)
+ else:
+  flash.light_energy=0
+  for spark in spark_nodes:spark.hide()
 
 func set_graphics(profile:int)->void:
  graphic_profile=profile
- if is_instance_valid(sun):sun.shadow_enabled=profile<3;sun.directional_shadow_max_distance=75 if profile==0 else 38
- if is_instance_valid(env):env.environment.glow_enabled=profile<2
+ if is_instance_valid(sun):sun.shadow_enabled=profile<3;sun.directional_shadow_max_distance=32 if safe_mobile else 75 if profile==0 else 38
+ if is_instance_valid(env):env.environment.glow_enabled=profile<2 and not safe_mobile
 

@@ -75,8 +75,8 @@ func tick(d:float,dt:float)->void:
 
 func _end()->void:
  _done=true;hide()
- for child in get_children():child.queue_free()
- _parts.clear();_meshes.clear();_paints.clear()
+ # Hide and retain these small meshes until the sector is unloaded.
+ process_mode=Node.PROCESS_MODE_DISABLED
 
 func _model(parent:Node3D,kind:String,color:String,size:Vector3,at:Vector3=Vector3.ZERO,glow:float=0.0)->MeshInstance3D:
  if not _meshes.has(kind):

@@ -3,7 +3,7 @@ config_version=5
 [application]
 config/quit_on_go_back=false
 config/name="WAGORA — Au-delà de l'horizon"
-config/version="0.3.0"
+config/version="0.3.1"
 run/main_scene="res://game/Main.tscn"
 config/features=PackedStringArray("4.3", "GL Compatibility")
 config/icon="res://assets/ui/assets/WAGORA-Logo.png"
@@ -17,11 +17,11 @@ window/stretch/aspect="expand"
 window/handheld/orientation=1
 [rendering]
 renderer/rendering_method="gl_compatibility"
-renderer/rendering_method.mobile="mobile"
+renderer/rendering_method.mobile="gl_compatibility"
 textures/default_filters/use_nearest_mipmap_filter=false
 textures/vram_compression/import_etc2_astc=true
 lights_and_shadows/directional_shadow/size=2048
-anti_aliasing/quality/msaa_3d=1
+anti_aliasing/quality/msaa_3d=0
 environment/defaults/default_clear_color=Color(0.20,0.34,0.37,1)
 [physics]
 common/physics_ticks_per_second=60

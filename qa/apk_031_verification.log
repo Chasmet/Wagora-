@@ -1,0 +1,11 @@
+Verified using v2 scheme (APK Signature Scheme v2): true
+Verified using v3 scheme (APK Signature Scheme v3): true
+Signer #1 certificate SHA-256 digest: 0b861b4f30c6ef92b9a4da7c8dc245ec9cc05152f6a481377a3ad0e8b96c4a67
+package: name='com.sync30.wagora' versionCode='6' versionName='0.3.1' platformBuildVersionName='16' platformBuildVersionCode='36' compileSdkVersion='36' compileSdkVersionCodename='16'
+sdkVersion:'24'
+targetSdkVersion:'36'
+native-code: 'arm64-v8a'
+No errors detected in compressed data of /mnt/data/WAGORA-0.3.1-arm64.apk.
+6864af12794fe03fbacd9ff5a28f6f2adf053ffe7017543db87df063130ac032  /mnt/data/WAGORA-0.3.1-arm64.apk
+141080134
+QA and signed APK use identical scripts and config 13

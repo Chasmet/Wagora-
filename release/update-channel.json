@@ -1,13 +1,13 @@
 {
   "repository": "Chasmet/Wagora-",
   "latest_api": "https://api.github.com/repos/Chasmet/Wagora-/releases/latest",
-  "version": "0.3.0",
-  "version_code": 5,
+  "version": "0.3.1",
+  "version_code": 6,
   "package": "com.sync30.wagora",
-  "asset": "WAGORA-0.3.0-arm64.apk",
+  "asset": "WAGORA-0.3.1-arm64.apk",
   "certificate_sha256": "0b861b4f30c6ef92b9a4da7c8dc245ec9cc05152f6a481377a3ad0e8b96c4a67",
   "available": true,
-  "download_url": "https://github.com/Chasmet/Wagora-/releases/download/v0.3.0/WAGORA-0.3.0-arm64.apk",
-  "sha256": "7b0f2ae7458246b093450c0dba45058b6faada305e798ec340fedf115cee8b14",
+  "download_url": "https://github.com/Chasmet/Wagora-/releases/download/v0.3.1/WAGORA-0.3.1-arm64.apk",
+  "sha256": "6864af12794fe03fbacd9ff5a28f6f2adf053ffe7017543db87df063130ac032",
   "bytes": 141080134
 }

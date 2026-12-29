@@ -2,7 +2,7 @@ extends Control
 const WorldScript=preload("res://game/World.gd")
 const Chapters=preload("res://game/Chapters.gd")
 const Saves=preload("res://game/SaveStore.gd")
-const VERSION="0.3.0"
+const VERSION="0.3.1"
 const GAME_FRACTION=0.62
 const RELEASE_API="https://api.github.com/repos/Chasmet/Wagora-/releases/latest"
 const LOGO=preload("res://assets/ui/assets/WAGORA-Logo.png")
@@ -51,7 +51,7 @@ var ambient_ch=-1
 var update_req:HTTPRequest
 var latest_url=""
 var update_check_busy=false
-var settings={"graphics":0,"fps":60,"adaptive":true,"effects":false,"assist":true,"vibrate":true,"music":70,"sfx":90,"auto_update":true,"lang":0}
+var settings={"stability_rev":0,"graphics":0,"fps":60,"adaptive":true,"effects":false,"assist":true,"vibrate":true,"music":70,"sfx":90,"auto_update":true,"lang":0}
 var running=false
 var paused=false
 var mode_foot=false
@@ -88,12 +88,15 @@ var fps_low_time=0.0
 var council:Node3D
 var council_cam:Camera3D
 var qa_mode=false
+var safe_mobile=false
+var render_resize_pending=false
 var ambient:AudioStreamPlayer
 var wheels:AudioStreamPlayer
 var fx:AudioStreamPlayer
 var update_clock=0.0
 func _ready()->void:
  qa_mode=OS.get_cmdline_user_args().has("--test")
+ safe_mobile=OS.has_feature("android") or OS.get_cmdline_user_args().has("--android-safe-test")
  get_window().content_scale_aspect=Window.CONTENT_SCALE_ASPECT_EXPAND
  get_tree().quit_on_go_back=false
  load_settings()
@@ -101,6 +104,7 @@ func _ready()->void:
  stack=Control.new();add_child(stack);stack.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
  make_home()
  make_game()
+ apply_settings()
  make_overlay()
  make_cinematic_ui()
  setup_audio()
@@ -173,7 +177,7 @@ func make_home()->void:
  home_update.hide()
 func make_game()->void:
  game_view=SubViewportContainer.new();stack.add_child(game_view);game_view.anchor_right=1;game_view.anchor_bottom=GAME_FRACTION;game_view.stretch=false;game_view.mouse_filter=Control.MOUSE_FILTER_IGNORE
- sub=SubViewport.new();sub.name="Monde3D";sub.size=Vector2i(810,850);sub.render_target_update_mode=SubViewport.UPDATE_ALWAYS;sub.own_world_3d=true;game_view.add_child(sub)
+ sub=SubViewport.new();sub.name="Monde3D";sub.size=Vector2i(480,530) if safe_mobile else Vector2i(810,850);sub.render_target_update_mode=SubViewport.UPDATE_WHEN_VISIBLE;sub.own_world_3d=true;game_view.add_child(sub)
  game_view.remove_child(sub);add_child(sub)
  # The scaled texture is presented independently of the logical HUD resolution.
  render_image=TextureRect.new();render_image.texture=sub.get_texture();render_image.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
@@ -188,13 +192,29 @@ func make_game()->void:
  alert_panel.add_theme_stylebox_override("panel",style(Color("#0b222bea"),GOLD,16))
  alert_panel.mouse_filter=Control.MOUSE_FILTER_IGNORE
  alert_line=label("",18,CREAM,HORIZONTAL_ALIGNMENT_CENTER);alert_line.mouse_filter=Control.MOUSE_FILTER_IGNORE;alert_panel.add_child(alert_line);alert_panel.hide()
+func render_target_for(logical:Vector2,physical_width:float)->Vector2i:
+ var ratio:float=maxf(1.0,physical_width/maxf(1.0,get_viewport().get_visible_rect().size.x))
+ var desired:Vector2=logical*ratio*quality_scale
+ var cap:float=1440.0
+ var pixels:float=2400000.0
+ if safe_mobile:
+  cap=[720.0,640.0,560.0,448.0][clampi(int(settings.graphics),0,3)]
+  pixels=720000.0
+ var factor:float=minf(1.0,minf(cap/maxf(1.0,desired.x),sqrt(pixels/maxf(1.0,desired.x*desired.y))))
+ # Preserve aspect ratio; no independent axis minimum or supersampling on mobile.
+ return Vector2i((desired*factor).max(Vector2(2,2)))
 func _resize_3d()->void:
  if not is_instance_valid(sub) or not is_instance_valid(game_view):return
- var viewport_size:Vector2=get_viewport().get_visible_rect().size
- var pixel_ratio:float=maxf(1.0,float(get_window().size.x)/maxf(1.0,viewport_size.x))
- var desired:Vector2=game_view.size*pixel_ratio*quality_scale
- var limit_factor:float=minf(1.0,1440.0/maxf(1.0,desired.x))
- var target:Vector2i=Vector2i((desired*limit_factor).max(Vector2(320,300)))
+ if render_resize_pending:return
+ render_resize_pending=true
+ call_deferred("_commit_render_size")
+func _commit_render_size()->void:
+ render_resize_pending=false
+ if not is_instance_valid(sub) or not is_instance_valid(game_view):return
+ if game_view.size.x<10 or game_view.size.y<10:return
+ var logical=game_view.size
+ if safe_mobile:logical=Vector2(game_view.size.x,maxf(2.0,stack.size.y*GAME_FRACTION))
+ var target=render_target_for(logical,float(get_window().size.x))
  if sub.size!=target:sub.size=target
 func make_overlay()->void:
  overlay=ColorRect.new();stack.add_child(overlay);overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT);overlay.color=Color(0.015,0.07,0.09,0.86);overlay.hide()
@@ -262,17 +282,21 @@ func load_settings()->void:
  var cf=ConfigFile.new()
  if cf.load("user://wagora-settings.cfg")==OK:
   for k in settings:settings[k]=cf.get_value("settings",k,settings[k])
+ if safe_mobile and int(settings.stability_rev)<1:
+  settings.graphics=2;settings.fps=30;settings.stability_rev=1
+  store_settings()
 func store_settings()->void:
  var cf=ConfigFile.new()
  for k in settings:cf.set_value("settings",k,settings[k])
  cf.save("user://wagora-settings.cfg")
 func apply_settings()->void:
- Engine.max_fps=int(settings.fps)
+ Engine.max_fps=mini(30,int(settings.fps)) if safe_mobile else int(settings.fps)
  if sub:
-  quality_scale=[1.35,1.15,1.0,0.85][clampi(int(settings.graphics),0,3)]
+  quality_scale=1.0 if safe_mobile else [1.35,1.15,1.0,0.85][clampi(int(settings.graphics),0,3)]
   sub.scaling_3d_scale=1.0
-  sub.msaa_3d=Viewport.MSAA_4X if int(settings.graphics)<2 else Viewport.MSAA_2X if int(settings.graphics)==2 else Viewport.MSAA_DISABLED
-  if RenderingServer.get_current_rendering_method()!="gl_compatibility":sub.screen_space_aa=Viewport.SCREEN_SPACE_AA_FXAA if int(settings.graphics)<2 else Viewport.SCREEN_SPACE_AA_DISABLED
+  # The Android hotfix avoids multisampled render targets entirely.
+  sub.msaa_3d=Viewport.MSAA_DISABLED if safe_mobile else Viewport.MSAA_4X if int(settings.graphics)<2 else Viewport.MSAA_2X if int(settings.graphics)==2 else Viewport.MSAA_DISABLED
+  if RenderingServer.get_current_rendering_method()!="gl_compatibility":sub.screen_space_aa=Viewport.SCREEN_SPACE_AA_DISABLED if safe_mobile else Viewport.SCREEN_SPACE_AA_FXAA if int(settings.graphics)<2 else Viewport.SCREEN_SPACE_AA_DISABLED
   _resize_3d()
  if is_instance_valid(world):world.set_graphics(int(settings.graphics))
  if is_instance_valid(sequence) and settings.effects:sequence.hide()
@@ -282,10 +306,12 @@ func show_settings()->void:
  m.add_child(label("GRAPHISMES",13,GOLD))
  var row=hbox(m);var l=label("Qualité graphique");l.size_flags_horizontal=Control.SIZE_EXPAND_FILL;row.add_child(l)
  var q=OptionButton.new()
- for n in ["Ultra","Élevée","Équilibrée","Performance"]:q.add_item(n)
+ for n in (["Haute (stable)","Élevée","Équilibrée","Performance"] if safe_mobile else ["Ultra","Élevée","Équilibrée","Performance"]):q.add_item(n)
  q.selected=int(settings.graphics);row.add_child(q);q.item_selected.connect(func(id):settings.graphics=id;apply_settings())
  row=hbox(m);l=label("Images par seconde");l.size_flags_horizontal=Control.SIZE_EXPAND_FILL;row.add_child(l)
- var fps=OptionButton.new();fps.add_item("30 FPS",30);fps.add_item("60 FPS",60);fps.selected=0 if int(settings.fps)==30 else 1;row.add_child(fps)
+ var fps=OptionButton.new();fps.add_item("30 FPS",30);
+ if not safe_mobile:fps.add_item("60 FPS",60)
+ fps.selected=0 if safe_mobile or int(settings.fps)==30 else 1;row.add_child(fps)
  fps.item_selected.connect(func(i):settings.fps=fps.get_item_id(i);apply_settings())
  for pair in [["Résolution adaptative","adaptive"],["Effets réduits","effects"],["Conduite assistée","assist"],["Vibrations","vibrate"]]:
   var cb=CheckButton.new();cb.text=pair[0];cb.button_pressed=bool(settings[pair[1]]);m.add_child(cb);cb.toggled.connect(func(on):settings[pair[1]]=on;store_settings())
@@ -388,7 +414,7 @@ func start_game(s:int,data:Dictionary,opening:bool=false)->void:
  if is_instance_valid(council):sub.remove_child(council);council.queue_free();council=null
  if phase=="complete":
   running=true;show_council();return
- world=WorldScript.new();sub.add_child(world);world.create(ch,clampi(int(settings.graphics),0,3),sector)
+ world=WorldScript.new();world.safe_mobile=safe_mobile;sub.add_child(world);world.create(ch,clampi(int(settings.graphics),0,3),sector)
  _calculate_chapter_length()
  sequence=preload("res://game/Encounters.gd").new();world.add_child(sequence);sequence.prepare(world,ch,sector);sequence.warning.connect(banner)
  d=clampf(float(data.get("distance",Route.START)),Route.START,world.total-Route.STOP)
@@ -756,7 +782,7 @@ func _process(dt:float)->void:
  render_check_time+=dt
  if render_check_time>5:
   render_check_time=0
-  if settings.adaptive and not qa_mode:
+  if settings.adaptive and not qa_mode and not safe_mobile:
    var target_scale:float=[1.35,1.15,1.0,0.85][clampi(int(settings.graphics),0,3)]
    if Engine.get_frames_per_second()<int(settings.fps)*0.73:
     fps_low_time+=5.0
