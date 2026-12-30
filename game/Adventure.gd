@@ -121,12 +121,21 @@ func prepare(w)->void:
    block(w,a,Vector3(.18,.15,3.8),Vector3(s*.94,.22,0),blue)
   w.beacon(a,"»»",Color("#73f4ff"),1.45)
   pads.append({"d":at,"node":a,"done":false,"id":pads.size()})
- gold_d=w.branch_start+12.0
- gold=_anchor(gold_d,w.bypass(gold_d,-1))
- block(w,gold,Vector3(1.75,.34,.60),Vector3(0,.34,0),amber)
- for s in [-1,1]:
-  block(w,gold,Vector3(.18,.70,.24),Vector3(s*.92,.39,0),navy)
- w.beacon(gold,"+18",Color("#ffda71"),1.80)
+ var p:Dictionary=w.junction
+ gold_d=w.branch_start+float(p.gold_at)
+ gold=_anchor(gold_d,w.bypass(gold_d,int(p.treasure)))
+ if p.challenge=="jump":
+  block(w,gold,Vector3(1.75,.34,.60),Vector3(0,.34,0),amber)
+  for side in [-1,1]:
+   block(w,gold,Vector3(.18,.70,.24),Vector3(side*.92,.39,0),navy)
+ # Une vraie caisse visible devant l'arrivée, avec un repère de saut si nécessaire.
+ var gift_y=1.1 if p.challenge=="jump" else .62
+ block(w,gold,Vector3(.63,.53,.53),Vector3(0,gift_y,0),amber)
+ var ribbon=paint(w,"ffd970",.8)
+ block(w,gold,Vector3(.13,.56,.56),Vector3(0,gift_y,0),navy)
+ block(w,gold,Vector3(.67,.13,.56),Vector3(0,gift_y,0),navy)
+ block(w,gold,Vector3(.73,.12,.58),Vector3(0,gift_y+.28,0),ribbon)
+ w.beacon(gold,("▲ " if p.challenge=="jump" else "")+"+"+str(p.bonus),Color("#ffda71"),1.95)
  _build_landmark()
 
 func restore(data:Dictionary,d:float)->void:

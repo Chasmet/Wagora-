@@ -129,8 +129,8 @@ func go():
    var old_remaining:float=g.boss_remaining()
    var had_special=false
    while g.sector==sec and not g.at_finish() and count<2200:
-    g.dash.stick=(Vector2.RIGHT if sec%2==1 else Vector2.LEFT) if g.d>g.world.branch_start-27 and g.d<g.world.branch_start else Vector2.ZERO
-    if sec%2==1 and g.junction_choice==-1 and g.world.adventure.gold_d-g.d<6 and not g.world.adventure.gold_done:g.do_jump()
+    g.dash.stick=Vector2(-int(g.world.junction.treasure)*(1 if sec%2==1 else -1),0) if g.d>g.world.branch_start-27 and g.d<g.world.branch_start else Vector2.ZERO
+    if sec%2==1 and g.junction_choice==int(g.world.junction.treasure) and g.world.adventure.gold_d-g.d<6 and not g.world.adventure.gold_done:g.do_jump()
     g.dash.braking=false
     var prev_boost:float=g.boost_time
     var prev_gold:bool=g.world.adventure.gold_done
@@ -153,7 +153,7 @@ func go():
     nim_states[g.world.nim_state]=true
     if g.sector!=sec:break
     if prev_boost<=0 and g.boost_time>0:boosts+=1
-    if not prev_gold and adv.gold_done and g.junction_choice==-1 and adv.gold_armed:gold_success+=1
+    if not prev_gold and adv.gold_done and g.junction_choice==int(g.world.junction.treasure) and adv.gold_armed:gold_success+=1
     var rem:float=g.boss_remaining()
     check(rem<=old_remaining+0.001,"Boss distance increased")
     old_remaining=rem;boss_km_checks+=1
@@ -226,7 +226,7 @@ func go():
  print("ADVENTURE pads=",pads_total," boosts=",boosts," gold=",gold_success," landmarks=",landmarks," broken_track=",broken)
  check(FileAccess.get_file_as_string(S.OLD+"1.json").contains('10000000000'),"Old save mutated")
  check(auto_sectors==70 and gates_single>=20 and brakes_single>=18 and nim_states.size()>=5,"New mechanics")
- print("QA_062 total_errors=",errors," speed=",max_speed," scenes=",scenes.size()," voices=",voiced," range_s=",[totals.min(),totals.max()]," auto_sectors=",auto_sectors," gates_single=",gates_single," brakes_single=",brakes_single," nim_states=",nim_states.keys()," boss_distance_checks=",boss_km_checks)
+ print("QA_063 total_errors=",errors," speed=",max_speed," scenes=",scenes.size()," voices=",voiced," range_s=",[totals.min(),totals.max()]," auto_sectors=",auto_sectors," gates_single=",gates_single," brakes_single=",brakes_single," nim_states=",nim_states.keys()," boss_distance_checks=",boss_km_checks)
  for player in g.fixed_sounds.values():player.stop()
  await create_timer(.3).timeout
  g.queue_free()

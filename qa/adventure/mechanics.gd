@@ -14,7 +14,7 @@ func tick(n:int):
  for i in n:
   g._process(1.0/30)
 func setup(c:int,s:int,d:float,mods:Dictionary={}):
- var data={"chapter":c,"sector":s,"distance":d,"coins":640,"health":100,"entry_speed":13.5,"events":range(100),"collected":range(100)}
+ var data={"legacy_junction":true,"route_seed":63015,"chapter":c,"sector":s,"distance":d,"coins":640,"health":100,"entry_speed":13.5,"events":range(100),"collected":range(100)}
  data.merge(mods,true)
  g.start_game(1,data)
 func go():

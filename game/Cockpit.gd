@@ -342,7 +342,7 @@ func _meter(y:float,label:String,value:float,fg:Color) -> void:
 
 func _track_button(rect:Rect2,side:int)->void:
  var chosen:=int(_data.get("choice",0))==side
- var mint:=side==1
+ var mint:=side!=int(_data.get("treasure_side",-1))
  var accent:=MINT if mint else Color("#ffcf72")
  var ink:=EDGE if chosen else accent
  var c:=rect.get_center()
@@ -354,8 +354,8 @@ func _track_button(rect:Rect2,side:int)->void:
  draw_line(head-dir*14,head+dir*14,ink,5.0,true)
  draw_polyline(PackedVector2Array([head+Vector2(0,-14),head+dir*14,head+Vector2(0,14)]),ink,5.0,true)
  var title_pos:=c+Vector2(side*17,-13)
- _text("GAUCHE" if mint else "DROITE",title_pos,171,24,ink,true,HORIZONTAL_ALIGNMENT_CENTER)
- _text("Réparer +28" if mint else "Trésor +12",title_pos+Vector2(0,28),173,19,EDGE if chosen else CREAM,false,HORIZONTAL_ALIGNMENT_CENTER)
+ _text("GAUCHE" if side==1 else "DROITE",title_pos,171,24,ink,true,HORIZONTAL_ALIGNMENT_CENTER)
+ _text(str(_data.get("left_reward" if side==1 else "right_reward","Voie libre")),title_pos+Vector2(0,28),173,19,EDGE if chosen else CREAM,false,HORIZONTAL_ALIGNMENT_CENTER)
 
 func _status() -> void:
  _meter(18,"Kovi",float(_data.get("hp",100)),Color("#7af0b2"))
@@ -363,7 +363,7 @@ func _status() -> void:
  for x in [295,425]:
   draw_line(Vector2(x,13),Vector2(x,46),Color("#82a6a55a"),1.0,true)
  if _data.get("junction",false):
-  _text(str(_data.objective),Vector2(359,29),121,17,CREAM,true,HORIZONTAL_ALIGNMENT_CENTER,13)
+  _text("Nim : "+("gauche" if int(_data.get("advice",1))==1 else "droite") if int(_data.get("choice",0))==0 else str(_data.objective),Vector2(359,29),121,17,CREAM,true,HORIZONTAL_ALIGNMENT_CENTER,13)
  elif bool(_data.get("foot",false)):
   _text("À pied",Vector2(360,29),113,22,CREAM,true,HORIZONTAL_ALIGNMENT_CENTER)
  else:

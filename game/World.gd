@@ -6,6 +6,8 @@ const Route=preload("res://game/Route.gd")
 const Biome=preload("res://game/Biome.gd")
 const Adventure=preload("res://game/Adventure.gd")
 var adventure
+const Junction=preload("res://game/Junction.gd")
+var junction:Dictionary={}
 var dynamic_camera=true
 var boosting=false
 var bank=0.0
@@ -134,8 +136,8 @@ func play_animation(root:Node,desired:String,loop:bool=true)->void:
  if p.get_animation(desired).loop_mode!=mode:p.get_animation(desired).loop_mode=mode
  p.play(desired,0.22)
 
-func create(ch:int,quality:int=0,zone:int=0)->void:
- chapter=ch;sector=zone;graphic_profile=quality;rng.seed=12371+ch*173+sector*501
+func create(ch:int,quality:int=0,zone:int=0,plan:Dictionary={})->void:
+ chapter=ch;sector=zone;junction=plan if not plan.is_empty() else Junction.plan(Junction.DEFAULT_SEED,ch,zone);graphic_profile=quality;rng.seed=12371+ch*173+sector*501
  scenery=Node3D.new();scenery.name="Secteurs";add_child(scenery)
  setup_light();build_rails()
  biome=Biome.new();add_child(biome);biome.populate(self,chapter,sector,graphic_profile)
@@ -168,6 +170,7 @@ func loop_clearance(d:float)->bool:
  return loop.index>=0 and absf(loop.mid-d)<20.0
 
 func build_rails()->void:
+ if junction.is_empty():junction=Junction.plan(Junction.DEFAULT_SEED,chapter,sector)
  segments=Route.layout(chapter,sector)
  total=float(segments[-1].start)+float(segments[-1].length)
  branch_start=Route.fork_at(chapter,sector,total)
@@ -249,7 +252,7 @@ func _build_switch()->void:
  var ties:Array[Transform3D]=[]
  for side in [1,-1]:
   var lights:Array[Transform3D]=[]
-  var tint=Color("#4deabe") if side==1 else Color("#ffb63e")
+  var tint=Color("#ffb63e") if side==int(junction.treasure) else Color("#4deabe")
   for i in 48:
    var d=branch_start+float(i)*.5
    var a=position_at(d)+right_at(d)*bypass(d,side)
@@ -271,6 +274,13 @@ func _build_switch()->void:
   _branch_batch(cube,mat,lights)
  _branch_batch(cube,rail_finish(material(Color("#a2acae"),.34,.62),"acier"),rails)
  _branch_batch(cube,rail_finish(material(Color("#74513b")),"bois"),ties)
+
+func update_junction_signs(inventory:Dictionary)->void:
+ for i in fork_signs.size():
+  var stem:Node3D=fork_signs[i]
+  var sign_label:Label3D=stem.get_child(0)
+  var value=Junction.sign(junction,1 if i==0 else -1,inventory)
+  if sign_label.text!=value:sign_label.text=value
 
 func select_track(choice:int)->void:
  intent=choice
@@ -308,14 +318,7 @@ func heading_at(d:float)->float:
 func right_at(d:float)->Vector3:return Vector3.RIGHT.rotated(Vector3.UP,heading_at(d))
 func bypass(d:float,side:int)->float:
  if side==0 or d<=branch_start or d>=branch_start+Route.FORK_LENGTH:return 0.0
- var t=(d-branch_start)/Route.FORK_LENGTH
- # Selon la vallée le croisement s'ouvre plus tôt ou plus tard. Le
- # centre et les deux tangentes restent communs au modèle et aux roues.
- var bend=sin(float(8*chapter+sector)*2.31)*.17*side
- var wave=sin(t*PI)*(1.+bend*sin(TAU*t))
- var width=2.8+float((sector+chapter)%3)*.36 if side==1 else 3.94+.16*sin(float(chapter+sector*3))
- # Raccord tangent, sans à-coup sur l'axe du wagon à chaque extrémité.
- return wave*wave*width*float(side)
+ return Junction.offset(junction,(d-branch_start)/Route.FORK_LENGTH,side,chapter,sector)
 func ground_y(d:float,x:float)->float:
  if is_instance_valid(biome):return biome.terrain_height(self,d,x)
  return position_at(d).y-0.43
@@ -376,7 +379,7 @@ func spawn_entities()->void:
  for i in coin_positions.size():
   var at=coin_positions[i]
   var side=0.0
-  var k=0 if (i%15==8) else 1
+  var k=0 if (i%15==int(junction.gift_shift)) else 1
   var holder=Node3D.new();holder.name="Objet_%02d"%i;scenery.add_child(holder);holder.position=position_at(at)+Vector3.UP*0.61
   var item=spawn_asset(gifts[k],holder,Vector3.ZERO,heading_at(at),Vector3.ONE,"" if safe_mobile else "Idle")
   if safe_mobile and is_instance_valid(item):item.process_mode=Node.PROCESS_MODE_DISABLED
@@ -389,6 +392,9 @@ func spawn_entities()->void:
    items.append({"d":at,"side":side,"node":holder,"value":6 if k==0 else 1,"done":false})
  world_events=Route.events(chapter,sector,total)
  for e in world_events:
+  if not bool(junction.legacy):
+   e.variant=(int(e.variant)+int(junction.hazard_flip))%2
+   e.side=int(e.side)*int(junction.hazard_side)
   var mark=Node3D.new();scenery.add_child(mark);mark.position=position_at(e.d);mark.basis=track_frame(e.d);e.node=mark
   match e.kind:
    "attack":
@@ -413,7 +419,7 @@ func spawn_entities()->void:
  fork=Node3D.new();scenery.add_child(fork);fork.position=position_at(branch_start+2);fork.rotation.y=heading_at(branch_start+2)
  for sign_dir in [1,-1]:
   var stem=Node3D.new();fork.add_child(stem);stem.position=Vector3(sign_dir*2.2,0,0)
-  beacon(stem,"+28" if sign_dir==1 else "+12",Color("#59f3bf") if sign_dir==1 else Color("#ffca4f"),2.5)
+  beacon(stem,Junction.sign(junction,sign_dir),Color("#ffca4f") if sign_dir==int(junction.treasure) else Color("#59f3bf"),2.5)
   fork_signs.append(stem)
  arch=Node3D.new();scenery.add_child(arch)
  arch.position=position_at(total-16);arch.rotation.y=heading_at(total-16)

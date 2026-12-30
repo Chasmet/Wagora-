@@ -46,7 +46,7 @@ func verify_position(side:int):
 
 func replay(side:int,dt:float):
  var fork=Route.fork_at(0,5,0)
- g.start_game(1,{"chapter":0,"sector":5,"distance":fork-36,"entry_speed":13.5,"health":40,"coins":100,"events":[0,1],"collected":range(100)})
+ g.start_game(1,{"legacy_junction":true,"route_seed":63015,"chapter":0,"sector":5,"distance":fork-36,"entry_speed":13.5,"health":40,"coins":100,"events":[0,1],"collected":range(100)})
  await process_frame
  check(not g.switch_open() and not g.dash._data.junction,"Choix prématuré")
  tap(button(-side))

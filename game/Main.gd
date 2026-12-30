@@ -2,7 +2,11 @@ extends Control
 const WorldScript=preload("res://game/World.gd")
 const Chapters=preload("res://game/Chapters.gd")
 const Saves=preload("res://game/SaveStore.gd")
-const VERSION="0.6.2"
+const VERSION="0.6.3"
+const Junction=preload("res://game/Junction.gd")
+var route_seed=0
+var legacy_junction=false
+var junction_notified=false
 const GAME_FRACTION=0.72
 const Adventure=preload("res://game/Adventure.gd")
 const UPGRADE_COSTS=[45,85,130]
@@ -624,6 +628,11 @@ func start_game(s:int,data:Dictionary,opening:bool=false)->void:
  victory_seen=bool(data.get("victory_seen",data.get("phase","") in ["pending","complete"]))
  cut_kind="";cut_background=false
  slot=s;ch=int(data.get("chapter",0));sector=int(data.get("sector",0))
+ route_seed=int(data.get("route_seed",0))
+ if route_seed<=0:route_seed=randi_range(1,2147483646)
+ # Une ancienne sauvegarde déjà à l'approche conserve exactement sa voie.
+ legacy_junction=bool(data.get("legacy_junction",data.has("schema") and not data.has("route_seed") and float(data.get("distance",3.0))>=Route.fork_at(ch,sector,0)-SWITCH_NOTICE))
+ junction_notified=false
  bag=inventory(data);reward=int(data.get("reward",0))
  boss_hp=clampi(int(data.get("boss_hp",duel_max()*(3-int(data.get("boss_stage",0)))/3)),1,duel_max())
  nim_timer=2.2;flash=0;drag_id=-99;exit_button.hide()
@@ -645,7 +654,7 @@ func start_game(s:int,data:Dictionary,opening:bool=false)->void:
  _dispose_council()
  if phase=="complete" and victory_seen:
   running=true;show_council();return
- world=WorldScript.new();world.safe_mobile=safe_mobile;world.dynamic_camera=bool(settings.dynamic_camera);sub.add_child(world);world.create(ch,clampi(int(settings.graphics),0,3),sector)
+ world=WorldScript.new();world.safe_mobile=safe_mobile;world.dynamic_camera=bool(settings.dynamic_camera);sub.add_child(world);world.create(ch,clampi(int(settings.graphics),0,3),sector,Junction.plan(route_seed,ch,sector,legacy_junction))
  _calculate_chapter_length()
  sequence=preload("res://game/Encounters.gd").new();world.add_child(sequence);sequence.prepare(world,ch,sector);sequence.warning.connect(banner)
  d=clampf(float(data.get("distance",Route.START)),Route.START,world.total-Route.STOP)
@@ -653,6 +662,7 @@ func start_game(s:int,data:Dictionary,opening:bool=false)->void:
  fork_paid=bool(data.get("fork_paid",false)) or d>=world.branch_start
  if fork_paid and junction_choice==0:junction_choice=1
  world.select_track(junction_choice)
+ world.update_junction_signs(bag)
  for pair in [[world.items,"collected"],[world.world_events,"events"]]:
   for id in data.get(pair[1],[]):
    if int(id)>=0 and int(id)<pair[0].size():
@@ -701,12 +711,12 @@ func boss_remaining()->float:
 func advance_sector()->void:
  if sector>=7:return
  var v:float=maxf(5.0,speed)
- start_game(slot,{"gear":bag.duplicate(),"chapter":ch,"sector":sector+1,"driving":driving,"coins":coins,"energy":energy,"health":minf(health+12,100),"entry_speed":v,"upgrades":upgrades.duplicate()})
+ start_game(slot,{"route_seed":route_seed,"gear":bag.duplicate(),"chapter":ch,"sector":sector+1,"driving":driving,"coins":coins,"energy":energy,"health":minf(health+12,100),"entry_speed":v,"upgrades":upgrades.duplicate()})
  save_game();_diag("sector_saved")
  banner("Circuit %d/8 débloqué  ·  %s"%[sector+1,Story.NAMES[ch][sector]],2.2)
 func save_game()->bool:
  if not running or not is_instance_valid(world):return false
- var state={"chest_at":gear.chest_at,"gear":bag.duplicate(),"boss_hp":boss_hp,"reward":reward,"claimed":claimed,"route_version":Route.ROUTE_VERSION,"boss_intro_seen":boss_intro_seen,"victory_seen":victory_seen,"phase":phase,"chapter":ch,"sector":sector,"cleared":ch+int(phase in ["pending","complete"]),"distance":d,"driving":driving,"boss_stage":boss_stage,"coins":coins,"health":health,"energy":energy,"side":junction_choice,"fork_paid":fork_paid,"events":[],"collected":[],"upgrades":upgrades.duplicate(),"boost_pads":[],"gold_done":world.adventure.gold_done,"gold_armed":world.adventure.gold_armed}
+ var state={"route_seed":route_seed,"legacy_junction":legacy_junction,"chest_at":gear.chest_at,"gear":bag.duplicate(),"boss_hp":boss_hp,"reward":reward,"claimed":claimed,"route_version":Route.ROUTE_VERSION,"boss_intro_seen":boss_intro_seen,"victory_seen":victory_seen,"phase":phase,"chapter":ch,"sector":sector,"cleared":ch+int(phase in ["pending","complete"]),"distance":d,"driving":driving,"boss_stage":boss_stage,"coins":coins,"health":health,"energy":energy,"side":junction_choice,"fork_paid":fork_paid,"events":[],"collected":[],"upgrades":upgrades.duplicate(),"boost_pads":[],"gold_done":world.adventure.gold_done,"gold_armed":world.adventure.gold_armed}
  for pad in world.adventure.pads:
   if pad.done:state.boost_pads.append(pad.id)
  for pair in [[world.items,"collected"],[world.world_events,"events"]]:
@@ -737,7 +747,7 @@ func summary_screen()->void:
  m.add_child(button("Retour à l’accueil",save_home,52))
 func next_chapter()->void:
  if phase!="pending" or not lock_modal or sector!=7 or ch>=9 or not at_finish() or boss_stage!=3:return
- start_game(slot,{"gear":bag.duplicate(),"chapter":ch+1,"coins":coins,"upgrades":upgrades.duplicate()},true)
+ start_game(slot,{"route_seed":route_seed,"gear":bag.duplicate(),"chapter":ch+1,"coins":coins,"upgrades":upgrades.duplicate()},true)
 func make_cinematic_ui()->void:
  cut_panel=Control.new();stack.add_child(cut_panel);cut_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
  cut_panel.mouse_filter=Control.MOUSE_FILTER_STOP
@@ -980,6 +990,10 @@ func step_route(dt:float)->void:
  if settings.assist and not e.is_empty() and e.kind=="jump" and e.d-d<19 and not e.armed:limit=minf(limit,10)
  var choosing=switch_open()
  if choosing:
+  if not junction_notified:
+   junction_notified=true
+   var advised:int=Junction.advice(world.junction,health,bag)
+   banner("Nim conseille "+("la gauche" if advised==1 else "la droite")+" · "+Junction.label(world.junction,advised,bag),2.3)
   # Le dernier geste prime. Un joystick maintenu ne peut pas écraser un tap.
   var direction:int=0 if absf(dash.stick.x)<.38 else (1 if dash.stick.x<0 else -1)
   if direction!=stick_direction and direction!=0:choose_track(direction)
@@ -1013,21 +1027,31 @@ func step_route(dt:float)->void:
  if not e.is_empty() and e.kind=="gate" and d>=e.d-2:d=e.d-2;speed=0
  if d>old:driving+=minf(dt,(world.loop.physical(d)-world.loop.physical(old))/speed) if speed>0 else dt
  if gear.chest.visible and not claimed and d>=gear.chest_at:
-  claimed=true;gear.chest.hide();bag.weapon=(bag.weapon+randi_range(1,2))%3
+  claimed=true;gear.chest.hide();bag.weapon=(bag.weapon+int(world.junction.weapon_roll))%3
   gear.equip(bag);sfx("collect");banner("Coffre   •   "+Gear.NAMES[bag.weapon],1.6);save_game()
+ var plan:Dictionary=world.junction
+ var treasure:int=plan.treasure
  if not fork_paid and d>=world.branch_start:
   fork_paid=true
-  if junction_choice==1:health=minf(health+28,100);banner("Voie verte   •   Coque réparée")
-  elif junction_choice==-1:coins+=12;banner("Voie dorée   •   Saute sur le trésor",2.0)
+  if junction_choice==treasure:
+   coins+=int(plan.base)
+   banner("Voie dorée · "+("Saute sur le trésor" if plan.challenge=="jump" else "Cadeau à récupérer"),2.0)
+  else:
+   match Junction.support_reward(plan,bag):
+    "shield":bag.shield+=1;banner("Bouclier récupéré")
+    "potion":bag.potions+=1;banner("Potion récupérée")
+    _:health=minf(health+int(plan.repair),100);banner("Coque réparée")
+  _diag("junction:"+str(plan.shape)+":"+str(junction_choice)+":"+Junction.label(plan,junction_choice,bag),false)
   save_game()
  var adv=world.adventure
  if not adv.gold_done and d>=world.branch_start and d<=adv.gold_d+.30:
-  if junction_choice==-1 and jump_value>.40 and absf(adv.gold_d-d)<1.9:adv.gold_armed=true
+  if junction_choice==treasure and jump_value>.40 and absf(adv.gold_d-d)<1.9:adv.gold_armed=true
  if not adv.gold_done and d>=adv.gold_d-.12:
   adv.gold_done=true;adv.gold.hide()
-  if junction_choice==-1:
-   if adv.gold_armed or jump_value>.32:
-    coins+=18;notify("Trésor secret !  +18 pièces");sfx("collect")
+  if junction_choice==treasure:
+   if plan.challenge=="free" or adv.gold_armed or jump_value>.32:
+    adv.gold_armed=true
+    coins+=int(plan.bonus);notify("Cadeau récupéré !  +%d pièces"%int(plan.bonus));sfx("collect")
    else:
     damage(10);banner("Trésor manqué · Barre dorée")
   save_game()
@@ -1043,7 +1067,7 @@ func step_route(dt:float)->void:
    save_game()
  if not e.is_empty():
   var gap=world.loop.physical(e.d)-world.loop.physical(d)
-  if e.kind=="attack" and gap>3 and gap<23 and nim_cooldown<=0 and energy>=27 and int(e.d/13+sector+ch)%3==0:
+  if e.kind=="attack" and gap>3 and gap<23 and nim_cooldown<=0 and energy>=27 and (health<=55 or bag.shield==0 and speed>15.0 or int(e.d/13+sector+ch)%3==0):
    world.nim_intercept(e.d);fire(e.node.position+Vector3.UP*0.9);clear_event(e);coins+=3;nim_actions+=1;nim_cooldown=19.0
    notify("Nim intercepte une menace ! +3 pièces");return
   if not e.warning and gap<=30 and not world.loop.contains(d):
@@ -1073,6 +1097,7 @@ func step_route(dt:float)->void:
   else:
    speed=0;save_game();begin_cut("boss")
 func refresh_hud()->void:
+ if switch_open():world.update_junction_signs(bag)
  var remaining=maxi(0,ceili(world.loop.physical(world.total-Route.STOP)-world.loop.physical(d)))
  var objective="%s  ·  %d m"%[Story.NAMES[ch][sector],remaining]
  var hint="Conduite automatique · Touche le décor pour la pause."
@@ -1094,11 +1119,13 @@ func refresh_hud()->void:
  elif switch_open():
   objective="Choisis ta voie" if junction_choice==0 else ("Voie gauche" if junction_choice==1 else "Voie droite")
   hint="Touche une flèche ou utilise le joystick."
- elif junction_choice==-1 and d>=world.branch_start and not world.adventure.gold_done:
+ elif junction_choice==int(world.junction.treasure) and d>=world.branch_start and not world.adventure.gold_done:
   var gap:float=world.adventure.gold_d-d
-  objective="Trésor secret · %d m"%maxi(0,ceili(gap))
-  action_index=0;actionable=gap<=maxf(2.0,speed*.77)
-  hint="Saute maintenant !" if actionable else "Prépare le saut · +18 pièces"
+  objective=("Trésor secret" if world.junction.challenge=="jump" else "Cadeau") + " · %d m"%maxi(0,ceili(gap))
+  if world.junction.challenge=="jump":
+   action_index=0;actionable=gap<=maxf(2.0,speed*.77)
+   hint="Saute maintenant !" if actionable else "Prépare le saut · +%d pièces"%int(world.junction.bonus)
+  else:hint="Traverse le cadeau · +%d pièces"%int(world.junction.bonus)
  elif world.loop.contains(d):
   objective="Looping   ·   "+Story.NAMES[ch][sector]
   hint="Le rail magnétique maintient Sillage sur la voie."
@@ -1131,7 +1158,7 @@ func refresh_hud()->void:
  exit_button.visible=not at_finish() and not world.loop_clearance(d) and dismount_safe() and absf(world.bypass(d,junction_choice))<.01 and world.board<=0 and jump_timer<=0
  exit_button.text="Remonter" if mode_foot else "Sortir"
  distance_to_boss=boss_remaining()
- dash.sync({"junction":switch_open(),"choice":junction_choice,"place":Story.NAMES[ch][sector],"leg_progress":1.0-float(remaining)/maxf(1.0,sector_lengths[sector]),"duel":at_finish() and sector==7,"enemy_hp":float(boss_hp)/duel_max(),"weapon":Gear.NAMES[bag.weapon],"boss_km":distance_to_boss/1000.0,"hp":health,"energy":energy,"speed":speed*3.6,"coins":coins,"chapter":ch+1,"sector":sector+1,"title":Chapters.TITLES[ch],"objective":objective,"hint":hint,"action_ready":actionable,"action_index":action_index,"foot":mode_foot,"cooldown":clampf(pulse/Gear.RATE[bag.weapon],0,1),"boost":boost_time,"progress":clampf(1.0-distance_to_boss/maxf(1.0,chapter_length),0,1)})
+ dash.sync({"junction":switch_open(),"treasure_side":int(world.junction.treasure),"left_reward":Junction.label(world.junction,1,bag),"right_reward":Junction.label(world.junction,-1,bag),"advice":Junction.advice(world.junction,health,bag),"choice":junction_choice,"place":Story.NAMES[ch][sector],"leg_progress":1.0-float(remaining)/maxf(1.0,sector_lengths[sector]),"duel":at_finish() and sector==7,"enemy_hp":float(boss_hp)/duel_max(),"weapon":Gear.NAMES[bag.weapon],"boss_km":distance_to_boss/1000.0,"hp":health,"energy":energy,"speed":speed*3.6,"coins":coins,"chapter":ch+1,"sector":sector+1,"title":Chapters.TITLES[ch],"objective":objective,"hint":hint,"action_ready":actionable,"action_index":action_index,"foot":mode_foot,"cooldown":clampf(pulse/Gear.RATE[bag.weapon],0,1),"boost":boost_time,"progress":clampf(1.0-distance_to_boss/maxf(1.0,chapter_length),0,1)})
 func _process(dt:float)->void:
  if settings.auto_update and not qa_mode:
   update_clock+=dt
@@ -1338,7 +1365,7 @@ func purchase(key,price):
  var old=bag.duplicate()
  if key.begins_with("w"):bag.weapon=int(key.substr(1))
  elif key=="loot":
-  bag.weapon=(bag.weapon+randi_range(1,2))%3
+  bag.weapon=(bag.weapon+int(world.junction.weapon_roll))%3
   var bonus="shield" if randi()%2==0 else "potions"
   if bag[bonus]>=3:bonus="shield" if bonus=="potions" else "potions"
   if bag[bonus]>=3:price-=20
