@@ -2,7 +2,7 @@ extends Control
 const WorldScript=preload("res://game/World.gd")
 const Chapters=preload("res://game/Chapters.gd")
 const Saves=preload("res://game/SaveStore.gd")
-const VERSION="0.6.1"
+const VERSION="0.6.2"
 const GAME_FRACTION=0.72
 const Adventure=preload("res://game/Adventure.gd")
 const UPGRADE_COSTS=[45,85,130]
@@ -96,6 +96,15 @@ var jump_timer=0.0
 var jump_value=0.0
 var pulse=0.0
 var render_check_time=0.0
+const MOBILE_WIDTH=[1080.,864.,640.,416.]
+const MOBILE_PIXELS=[1800000.,1100000.,640000.,400000.]
+var mobile_tier=0
+var requested_tier=-1
+var was_adaptive=false
+var good_windows=0
+var slow_windows=0
+var measured_frames=0
+var skip_warmup=0.0
 var cruise_active=true
 var sector_lengths:Array[float]=[]
 var chapter_length=0.0
@@ -168,7 +177,7 @@ func _diag(event:String,write:bool=true)->void:
  if diag_events.size()>32:diag_events.pop_front()
  if not write:return
  diag_sequence+=1
- var data={"version":VERSION,"run":diag_run,"seq":diag_sequence,"renderer":RenderingServer.get_current_rendering_method(),"nodes":Performance.get_monitor(Performance.OBJECT_NODE_COUNT),"objects":Performance.get_monitor(Performance.OBJECT_COUNT),"static_mb":snappedf(Performance.get_monitor(Performance.MEMORY_STATIC)/1048576.0,.1),"video_mb":snappedf(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED)/1048576.0,.1),"draw_calls":Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),"fps":Engine.get_frames_per_second(),"events":diag_events}
+ var data={"render_size":str(sub.size),"quality_step":mobile_tier,"version":VERSION,"run":diag_run,"seq":diag_sequence,"renderer":RenderingServer.get_current_rendering_method(),"nodes":Performance.get_monitor(Performance.OBJECT_NODE_COUNT),"objects":Performance.get_monitor(Performance.OBJECT_COUNT),"static_mb":snappedf(Performance.get_monitor(Performance.MEMORY_STATIC)/1048576.0,.1),"video_mb":snappedf(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED)/1048576.0,.1),"draw_calls":Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),"fps":Engine.get_frames_per_second(),"events":diag_events}
  var f=FileAccess.open(DIAG_PATH+str(diag_sequence%2)+".json",FileAccess.WRITE)
  if f:f.store_string(JSON.stringify(data));f.flush();f.close()
 func diagnostic_text()->String:
@@ -309,8 +318,10 @@ func render_target_for(logical:Vector2,physical_width:float)->Vector2i:
  var cap:float=1440.0
  var pixels:float=2400000.0
  if safe_mobile:
-  cap=[544.0,512.0,480.0,416.0][clampi(int(settings.graphics),0,3)]
-  pixels=400000.0
+  var tier=mobile_tier if settings.adaptive else clampi(int(settings.graphics),0,3)
+  cap=MOBILE_WIDTH[tier]
+  pixels=MOBILE_PIXELS[tier]
+  desired=logical*minf(ratio,physical_width/maxf(1.0,logical.x))
  var factor:float=minf(1.0,minf(cap/maxf(1.0,desired.x),sqrt(pixels/maxf(1.0,desired.x*desired.y))))
  # Preserve aspect ratio; no independent axis minimum or supersampling on mobile.
  return Vector2i((desired*factor).max(Vector2(2,2)))
@@ -434,7 +445,26 @@ func store_settings()->void:
  var cf=ConfigFile.new()
  for k in settings:cf.set_value("settings",k,settings[k])
  cf.save("user://wagora-settings.cfg")
+# Les fenêtres ne comptent que les images roulées. Demander davantage
+# de marge pour remonter évite un va-et-vient coûteux du SubViewport.
+func adjust_mobile(fps:float)->void:
+ if not safe_mobile or not settings.adaptive:return
+ slow_windows=slow_windows+1 if fps<25.0 else 0
+ good_windows=good_windows+1 if fps>=29.0 else 0
+ var before=mobile_tier
+ if slow_windows>=2:
+  mobile_tier=mini(3,mobile_tier+1)
+  slow_windows=0
+ elif good_windows>=4:
+  mobile_tier=maxi(requested_tier,mobile_tier-1)
+  good_windows=0
+ if before!=mobile_tier:_resize_3d()
+
 func apply_settings()->void:
+ var tier=clampi(int(settings.graphics),0,3)
+ if safe_mobile and (requested_tier!=tier or was_adaptive!=bool(settings.adaptive)):
+  requested_tier=tier;mobile_tier=tier;was_adaptive=bool(settings.adaptive)
+  good_windows=0;slow_windows=0;measured_frames=0;render_check_time=0.0
  Engine.max_fps=mini(30,int(settings.fps)) if safe_mobile else int(settings.fps)
  if sub:
   quality_scale=1.0 if safe_mobile else [1.35,1.15,1.0,0.85][clampi(int(settings.graphics),0,3)]
@@ -452,8 +482,9 @@ func show_settings()->void:
  m.add_child(label("GRAPHISMES",13,GOLD))
  var row=hbox(m);var l=label("Qualité graphique");l.size_flags_horizontal=Control.SIZE_EXPAND_FILL;row.add_child(l)
  var q=OptionButton.new()
- for n in (["Haute (stable)","Élevée","Équilibrée","Performance"] if safe_mobile else ["Ultra","Élevée","Équilibrée","Performance"]):q.add_item(n)
+ for n in (["Ultra HD","Élevée","Équilibrée","Performance"] if safe_mobile else ["Ultra","Élevée","Équilibrée","Performance"]):q.add_item(n)
  q.selected=int(settings.graphics);row.add_child(q);q.item_selected.connect(func(id):settings.graphics=id;apply_settings())
+ if safe_mobile:m.add_child(label("La netteté change immédiatement. Les textures changent au prochain circuit.",12,MUTED))
  row=hbox(m);l=label("Images par seconde");l.size_flags_horizontal=Control.SIZE_EXPAND_FILL;row.add_child(l)
  var fps=OptionButton.new();fps.add_item("30 FPS",30);
  if not safe_mobile:fps.add_item("60 FPS",60)
@@ -462,6 +493,7 @@ func show_settings()->void:
  for pair in [["Résolution adaptative","adaptive"],["Effets réduits","effects"],["Conduite assistée","assist"],["Caméra dynamique","dynamic_camera"],["Vibrations","vibrate"]]:
   var cb=CheckButton.new();cb.text=pair[0];cb.button_pressed=bool(settings[pair[1]]);m.add_child(cb);cb.toggled.connect(func(on):
    settings[pair[1]]=on
+   if pair[1]=="adaptive":apply_settings()
    if pair[1]=="dynamic_camera" and is_instance_valid(world):world.dynamic_camera=on
    store_settings())
  m.add_child(label("AUDIO",13,GOLD))
@@ -633,6 +665,7 @@ func start_game(s:int,data:Dictionary,opening:bool=false)->void:
  if claimed:gear.chest.hide()
  world.orbit=orbit;world.tilt=tilt
  foot_d=d;world.camera_first=true;world.update_scene(d,0,0,false,world.bypass(d,junction_choice),0,d,2)
+ skip_warmup=1.2
  _diag("world_built")
  apply_settings();running=true
  if ambient_ch!=ch:
@@ -1116,6 +1149,13 @@ func _process(dt:float)->void:
   _advance_cut(dt)
   return
  if not is_instance_valid(world):return
+ if safe_mobile and settings.adaptive and not qa_mode and not at_finish():
+  if skip_warmup>0.0:skip_warmup-=dt
+  elif speed>1.0:
+   measured_frames+=1;render_check_time+=dt
+   if render_check_time>=5.0:
+    adjust_mobile(measured_frames/render_check_time)
+    measured_frames=0;render_check_time=0.0
  dt=minf(dt,0.1)
  toast_left-=dt;alert_left-=dt
  if alert_left<=0:alert_panel.hide()
@@ -1155,8 +1195,8 @@ func _process(dt:float)->void:
  world.update_scene(d,speed,dt,mode_foot,world.bypass(d,junction_choice),jump_value,foot_d,foot_side,bool(settings.effects))
  next_save-=dt
  if next_save<0:next_save=7;save_game()
- render_check_time+=dt
- if render_check_time>5:
+ if not safe_mobile:render_check_time+=dt
+ if not safe_mobile and render_check_time>5:
   render_check_time=0
   if settings.adaptive and not qa_mode and not safe_mobile:
    var target_scale:float=[1.35,1.15,1.0,0.85][clampi(int(settings.graphics),0,3)]

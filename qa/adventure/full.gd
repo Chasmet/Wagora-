@@ -89,6 +89,7 @@ func go():
  f.store_string('{"chapter":9,"schema":1,"boss_hp":0,"saved_at":10000000000}');f.close()
  check(S.latest()==0,"Legacy picked")
  g=load("res://game/Main.tscn").instantiate();root.add_child(g);g.set_process(false)
+ if OS.get_cmdline_user_args().has("--test-ultra"):g.settings.graphics=0;g.apply_settings()
  g.continue_game()
  for chapter in 10:
   check(g.ch==chapter and g.sector==0 and g.driving==0,"Start error")
@@ -225,7 +226,7 @@ func go():
  print("ADVENTURE pads=",pads_total," boosts=",boosts," gold=",gold_success," landmarks=",landmarks," broken_track=",broken)
  check(FileAccess.get_file_as_string(S.OLD+"1.json").contains('10000000000'),"Old save mutated")
  check(auto_sectors==70 and gates_single>=20 and brakes_single>=18 and nim_states.size()>=5,"New mechanics")
- print("QA_061 total_errors=",errors," speed=",max_speed," scenes=",scenes.size()," voices=",voiced," range_s=",[totals.min(),totals.max()]," auto_sectors=",auto_sectors," gates_single=",gates_single," brakes_single=",brakes_single," nim_states=",nim_states.keys()," boss_distance_checks=",boss_km_checks)
+ print("QA_062 total_errors=",errors," speed=",max_speed," scenes=",scenes.size()," voices=",voiced," range_s=",[totals.min(),totals.max()]," auto_sectors=",auto_sectors," gates_single=",gates_single," brakes_single=",brakes_single," nim_states=",nim_states.keys()," boss_distance_checks=",boss_km_checks)
  for player in g.fixed_sounds.values():player.stop()
  await create_timer(.3).timeout
  g.queue_free()

@@ -1,4 +1,5 @@
 extends Node3D
+const SurfaceDetail=preload("res://game/SurfaceDetail.gd")
 const Chapters=preload("res://game/Chapters.gd")
 const FaunaLife=preload("res://game/FaunaLife.gd")
 const Route=preload("res://game/Route.gd")
@@ -104,6 +105,8 @@ func spawn_asset(path:String,parent:Node3D,where:Vector3=Vector3.ZERO,angle:floa
  var obj=scene.instantiate() as Node3D
  parent.add_child(obj)
  _improve_texture_filter(obj)
+ if graphic_profile<2 and (path==HERO or path==WAGON or path.begins_with("res://assets/glb/bosses/")):
+  SurfaceDetail.dress(obj)
  obj.position=where;obj.rotation.y=angle;obj.scale=scale_value
  if animation!="": play_animation(obj,animation)
  return obj
@@ -195,6 +198,10 @@ func track_frame(d:float)->Basis:
  var up=tangent.cross(lateral).normalized()
  return Basis(lateral,up,lateral.cross(up))
 
+func rail_finish(mat:StandardMaterial3D,id:String)->StandardMaterial3D:
+ if graphic_profile>=2:return mat
+ return SurfaceDetail.finish(mat,id)
+
 func _grade_mesh()->void:
  var steel:Array[Transform3D]=[]
  var ties:Array[Transform3D]=[]
@@ -230,8 +237,8 @@ func _grade_mesh()->void:
     if absf(d-gap)<1.65:
      lamps.append(Transform3D(frame.scaled_local(Vector3(.23,.17,.22)),pos+frame.y*.12))
    ties.append(Transform3D(frame.scaled_local(Vector3(1.95,.22,.28)),center-frame.y*.13))
- multimesh(base,material(Color("#adb6b5"),.34,.62),steel,false)
- multimesh(base,material(timber,.75),ties,false)
+ multimesh(base,rail_finish(material(Color("#adb6b5"),.34,.62),"acier"),steel,false)
+ multimesh(base,rail_finish(material(timber.lightened(.06) if graphic_profile<2 else timber,.75),"bois"),ties,false)
  if not edging.is_empty():multimesh(base,material(Chapters.SKIES[chapter].lightened(.28),.3,.15,.85),edging,false)
  if not lamps.is_empty():multimesh(base,material(Color("#ff9936"),.4,.15,1.3),lamps,false)
 
@@ -262,8 +269,8 @@ func _build_switch()->void:
   var mat=material(tint,.32,.18,.65)
   lane_lights[side]=mat
   _branch_batch(cube,mat,lights)
- _branch_batch(cube,material(Color("#a2acae"),.34,.62),rails)
- _branch_batch(cube,material(Color("#694732")),ties)
+ _branch_batch(cube,rail_finish(material(Color("#a2acae"),.34,.62),"acier"),rails)
+ _branch_batch(cube,rail_finish(material(Color("#74513b")),"bois"),ties)
 
 func select_track(choice:int)->void:
  intent=choice

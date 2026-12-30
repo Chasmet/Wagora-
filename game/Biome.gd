@@ -282,6 +282,30 @@ func _light()->void:
 func _mat(code:String)->ShaderMaterial:
  var m=ShaderMaterial.new();var sh=Shader.new();sh.code=code;m.shader=sh
  return m
+# Fréquence du sol, relief, densité des strates et vitesse du courant.
+# Les teintes restent celles du chapitre et du secteur.
+const SURFACES=[
+ Vector4(.097,.82,.39,.84), Vector4(.079,1.04,.26,.56),
+ Vector4(.113,1.18,.79,.42), Vector4(.094,1.22,.56,.25),
+ Vector4(.132,.67,.91,1.25), Vector4(.081,.58,.31,.36),
+ Vector4(.069,.71,.64,.65), Vector4(.148,1.09,.98,.18),
+ Vector4(.104,1.13,.48,.51), Vector4(.062,.88,.18,.35)
+]
+var relief_map:Texture2D
+func _surface_mat(code:String,finish:String)->ShaderMaterial:
+ # Compiler le shader initial seul sur les profils Équilibré et Performance.
+ if profile>=2:return _mat(code)
+ if not relief_map:relief_map=preload("res://game/SurfaceDetail.gd").terrain()
+ if not relief_map:return _mat(code)
+ var uniforms="""
+ uniform sampler2D relief_map:repeat_enable,filter_linear_mipmap;
+ uniform vec4 surface_style;
+ void fragment(){"""
+ var mat=_mat(code.trim_suffix("}").replace("void fragment(){",uniforms)+finish+"}")
+ mat.set_shader_parameter("relief_map",relief_map)
+ mat.set_shader_parameter("surface_style",SURFACES[chapter])
+ return mat
+
 func _materials()->void:
  if not is_instance_valid(grain):
   var tex=FastNoiseLite.new();tex.frequency=0.043;tex.fractal_octaves=5;tex.seed=410
@@ -289,7 +313,7 @@ func _materials()->void:
   img.generate_mipmaps();grain=ImageTexture.create_from_image(img)
  stone_mat=StandardMaterial3D.new();stone_mat.vertex_color_use_as_albedo=true
  stone_mat.vertex_color_is_srgb=false;stone_mat.roughness=0.8;stone_mat.cull_mode=BaseMaterial3D.CULL_DISABLED
- crag_mat=_mat("""shader_type spatial;
+ crag_mat=_surface_mat("""shader_type spatial;
  render_mode cull_disabled, specular_disabled;
  uniform sampler2D grain_map:repeat_enable,filter_linear_mipmap_anisotropic;
  varying vec3 pos;
@@ -300,9 +324,19 @@ func _materials()->void:
   float grain=texture(grain_map,uv*.29).r;
   float fissures=smoothstep(.22,.43,grain);
   float micro=texture(grain_map,uv*1.15).r;
-  ALBEDO=COLOR.rgb*(.47+.40*weathering+.14*grain+.13*micro)*mix(.77,1.05,fissures);
+  vec3 rock_tint=COLOR.rgb*(.47+.40*weathering+.14*grain+.13*micro)*mix(.77,1.05,fissures);
+  ALBEDO=rock_tint;
   ROUGHNESS=.97;
- }""")
+ }""","""
+  float near_field=1.-smoothstep(24.,104.,length(VERTEX));
+  vec2 face_uv=vec2(pos.x*.92-pos.z*.41,pos.y+pos.z*.19);
+  float relief=texture(relief_map,face_uv*surface_style.x*.79).r-.5;
+  float seam=fract((pos.y+weathering*1.65+relief*.42)*surface_style.z);
+  float layer=smoothstep(.04,.18,seam)*(1.-smoothstep(.72,1.,seam));
+  float ridge=relief*.73+(layer-.56)*.19;
+  ALBEDO=rock_tint*(1.+ridge*surface_style.y*near_field);
+  NORMAL=normalize(NORMAL-vec3(dFdx(ridge),dFdy(ridge),0.)*(.54*near_field));
+ """)
  crag_mat.set_shader_parameter("grain_map",grain)
  wind_mat=_mat("""shader_type spatial;
  render_mode cull_disabled, specular_disabled;
@@ -324,7 +358,7 @@ func _materials()->void:
  varying vec3 tint;
  void vertex(){tint=COLOR.rgb;}
  void fragment(){ALBEDO=tint*.56; EMISSION=tint*(2.1+.36*sin(TIME*2.5));}""")
- pool_mat=_mat("""shader_type spatial;
+ pool_mat=_surface_mat("""shader_type spatial;
  render_mode cull_disabled;
  uniform sampler2D foam_tex : repeat_enable,filter_linear_mipmap_anisotropic;
  uniform vec4 deep:source_color;
@@ -342,10 +376,22 @@ func _materials()->void:
   float foam=smoothstep(.57,.74,(swell+ripple)*.52);
   float k=pow(clamp(1.0-dot(NORMAL,VIEW),0.0,1.0),2.0);
   vec3 water=mix(deep.rgb,crest.rgb,clamp(.24*swell+foam*.66+k*.37,0.,1.));
-  ALBEDO=water; EMISSION=water*(.14+thermal*.86)+crest.rgb*foam*.28;
+  vec3 shimmer=water*(.14+thermal*.86)+crest.rgb*foam*.28;
+  ALBEDO=water; EMISSION=shimmer;
   NORMAL=normalize(NORMAL+vec3(ripple-.5,0.,swell-.5)*.24);
   ROUGHNESS=.28;
- }""")
+ }""","""
+  float near_field=1.-smoothstep(42.,123.,length(VERTEX));
+  vec2 stream=vec2(p.x*.054+p.y*.021,p.y*.108-p.x*.036);
+  stream+=vec2(.014,-.026)*TIME*surface_style.w+vec2(ripple,swell)*.037;
+  float wake=texture(relief_map,stream).r-.5;
+  float glint=smoothstep(.10,.31,wake+.32*(swell-.5))*near_field;
+  vec3 froth=crest.rgb*glint*(.16+.42*foam);
+  ALBEDO=water*(1.+wake*.36*near_field)+froth;
+  EMISSION=shimmer+froth*(.15+.86*thermal);
+  NORMAL=normalize(NORMAL-vec3(dFdx(wake),dFdy(wake),0.)*(.32*near_field));
+  ROUGHNESS=.28+near_field*(.11*wake-.06*glint);
+ """)
  pool_mat.set_shader_parameter("foam_tex",grain);pool_mat.set_shader_parameter("deep",palette[9].darkened(0.20))
  pool_mat.set_shader_parameter("crest",Color("#ffcb4b") if chapter in [3,7] else Color("#bcffef") if chapter not in [6,9] else Color("#abb8ff"))
  pool_mat.set_shader_parameter("thermal",1.0 if chapter in [3,7] else 0.0)
@@ -442,7 +488,7 @@ func _flush()->void:
   obj.visibility_range_end=reach*(1.0 if profile<2 else .74);obj.visibility_range_end_margin=6.0;add_child(obj)
  batches.clear()
 func _land()->void:
- var mat=_mat("""shader_type spatial;
+ var mat=_surface_mat("""shader_type spatial;
  render_mode cull_disabled, specular_disabled;
  uniform sampler2D grain_map:repeat_enable,filter_linear_mipmap_anisotropic;
  varying vec3 pos;
@@ -453,10 +499,19 @@ func _land()->void:
   float small=texture(grain_map,uv*.41).r;
   float detail=texture(grain_map,uv*1.73).r;
   float pebbles=smoothstep(.52,.77,small);
-  ALBEDO=COLOR.rgb*(.55+.48*large+.28*small+.17*detail)*mix(.89,1.08,pebbles);
-  ROUGHNESS=.83+.15*detail;
+  vec3 earth=COLOR.rgb*(.55+.48*large+.28*small+.17*detail)*mix(.89,1.08,pebbles);
+  float matte=.83+.15*detail;
+  ALBEDO=earth; ROUGHNESS=matte;
   NORMAL=normalize(NORMAL+vec3(dFdx(detail),dFdy(detail),0.)*.095);
- }""")
+ }""","""
+  float near_field=1.-smoothstep(9.,44.,length(VERTEX));
+  vec2 stone_uv=pos.xz+pos.y*vec2(-.34,.27);
+  float relief=texture(relief_map,stone_uv*surface_style.x+vec2(large,small)*.013).r-.5;
+  float grain=relief*(.75+.48*pebbles)*surface_style.y;
+  ALBEDO=earth*(1.+grain*near_field);
+  ROUGHNESS=clamp(matte-.23*grain*near_field,.62,1.);
+  NORMAL=normalize(NORMAL-vec3(dFdx(relief),dFdy(relief),0.)*(.62*surface_style.y*near_field));
+ """)
  mat.set_shader_parameter("grain_map",grain)
  var ds=1.05 if profile<2 else 1.4
  var sections=ceili(length_m/80.0)
