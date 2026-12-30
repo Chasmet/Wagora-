@@ -184,16 +184,15 @@ func go():
     film_time+=watch("boss")
     check(g.can_drive() and g.at_finish() and g.beat==0.0 and g.boss_stage==0,"Duel start")
     var duel=0.0
+    var weapon=g.bag.weapon
+    var prev_coins=g.coins
+    touch(g.dash.get_button_center(2),2,true)
     for i in 600:
-     g.dash.braking=false
-     if g.beat>0.8 and not g.beat_ok:
-      match R.BOSS_MOVES[chapter][g.boss_stage]:
-       "attack":g.attack()
-       "jump":g.do_jump()
-       "interact":g.interact()
-       "brake":press(1)
+     if g.beat>3.0-.08*chapter:g.do_jump()
      g._process(STEP);duel+=STEP
      if g.cinematic or g.phase!="drive":break
+    touch(g.dash.get_button_center(2),2,false)
+    check(g.bag.weapon==weapon and g.coins==prev_coins+60+chapter*10,"Equipment and reward")
     check(g.driving==timer and g.boss_stage==3 and g.cinematic and g.saved_ok,"Boss "+str(chapter))
     film_time+=watch("victory")
     if chapter==9:
@@ -223,7 +222,7 @@ func go():
  print("ADVENTURE pads=",pads_total," boosts=",boosts," gold=",gold_success," landmarks=",landmarks," broken_track=",broken)
  check(FileAccess.get_file_as_string(S.OLD+"1.json").contains('10000000000'),"Old save mutated")
  check(auto_sectors==70 and gates_single>=20 and brakes_single>=18 and nim_states.size()>=5,"New mechanics")
- print("QA_050 total_errors=",errors," speed=",max_speed," scenes=",scenes.size()," voices=",voiced," range_s=",[totals.min(),totals.max()]," auto_sectors=",auto_sectors," gates_single=",gates_single," brakes_single=",brakes_single," nim_states=",nim_states.keys()," boss_distance_checks=",boss_km_checks)
+ print("QA_060 total_errors=",errors," speed=",max_speed," scenes=",scenes.size()," voices=",voiced," range_s=",[totals.min(),totals.max()]," auto_sectors=",auto_sectors," gates_single=",gates_single," brakes_single=",brakes_single," nim_states=",nim_states.keys()," boss_distance_checks=",boss_km_checks)
  for player in g.fixed_sounds.values():player.stop()
  await create_timer(.3).timeout
  g.queue_free()

@@ -17,6 +17,15 @@ static func valid(data:Dictionary)->bool:
   for key in ["hull","boost","nim"]:
    var level=data.upgrades.get(key,0)
    if typeof(level) not in [TYPE_INT,TYPE_FLOAT] or float(level)<0 or float(level)>3 or int(level)!=float(level):return false
+ if data.has("gear"):
+  if not data.gear is Dictionary:return false
+  for key in data.gear:
+   var n=data.gear[key]
+   if typeof(n) not in [TYPE_INT,TYPE_FLOAT] or n!=int(n) or n<0 or n>3:return false
+   if key=="weapon" and n>2:return false
+ for key in ["boss_hp","reward","chest_at"]:
+  if data.has(key) and (typeof(data[key]) not in [TYPE_INT,TYPE_FLOAT] or data[key]<0 or data[key]>300):return false
+ if data.has("claimed") and typeof(data.claimed)!=TYPE_BOOL:return false
  var c=int(data.chapter)
  var s=int(data.sector)
  var b=int(data.boss_stage)

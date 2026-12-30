@@ -61,9 +61,11 @@ func go():
   finish(chapter,2)
   verify(g.can_drive() and g.boss_stage==2,"Interrupted duel")
   tick(27)
-  g.attack()
-  tick(113)
-  verify(g.boss_stage==3 and g.coins==670 and g.health==91,"Boss did not end")
+  for i in 150:
+   if g.cinematic:break
+   if g.beat>3.0-.08*chapter:g.do_jump()
+   g.attack();tick(1)
+  verify(g.boss_stage==3 and g.coins==730+chapter*10 and g.health==91,"Boss did not end")
   scene("victory")
   verify(Saves.latest()==1,"Unseen victory not recoverable")
   reload_game()
@@ -72,9 +74,9 @@ func go():
   if chapter==0:
    verify(g.lock_modal and g.paused and not g.voice.playing,"Cannot confirm next chapter")
    reload_game()
-   verify(g.phase=="pending" and g.lock_modal and not g.cinematic and g.coins==670,"Victory unexpectedly repeated")
+   verify(g.phase=="pending" and g.lock_modal and not g.cinematic and g.coins==730+chapter*10,"Victory unexpectedly repeated")
    g.next_chapter();g.next_chapter()
-   verify(g.ch==1 and g.coins==670,"Double chapter increment")
+   verify(g.ch==1 and g.coins==730+chapter*10,"Double chapter increment")
    scene("intro")
   else:
    verify(Saves.latest()==0 and g.finale and g.cut_kind=="council","Unfinished campaign")

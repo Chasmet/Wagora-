@@ -64,8 +64,10 @@ func go():
  g.finish_cut()
  g.start_game(1,{"chapter":0,"sector":7,"distance":Route.START+Route.distance_of(0,7),"events":range(100),"collected":range(100),"boss_stage":2})
  for i in 29:g._process(1.0/30)
- g.attack()
- for i in 227:g._process(1.0/30)
+ for i in 150:
+  if g.cinematic:break
+  g.attack();g._process(1.0/30)
+ for i in 180:g._process(1.0/30)
  await shoot("10-victoire")
  g.show_home();g.queue_free();await process_frame;await process_frame
  print("RENDER DONE")

@@ -347,8 +347,11 @@ func _status() -> void:
  draw_line(Vector2(15,top),end,Color("#71e4c3"),2.0)
  _diamond(end,4.0,3.6,MINT)
  _diamond(Vector2(525,top),5.0,6.0,Color("#ffb26b"))
- _text("◆  Gardien",Vector2(18,73),220,15,Color("#ffcf8b"),true)
- _text(("%.2f km"%float(_data.get("boss_km",0))).replace(".",","),Vector2(522,73),185,19,CREAM,true,HORIZONTAL_ALIGNMENT_RIGHT)
+ _text(str(_data.get("weapon","Gardien")),Vector2(18,73),220,15,Color("#ffcf8b"),true)
+ if _data.get("duel",false):
+  draw_rect(Rect2(250,66,270,13),Color("#622b37"))
+  draw_rect(Rect2(250,66,270*float(_data.enemy_hp),13),Color("#ff7659"))
+ else:_text(("%.2f km"%float(_data.get("boss_km",0))).replace(".",","),Vector2(522,73),185,19,CREAM,true,HORIZONTAL_ALIGNMENT_RIGHT)
  _text("CH. %02d   ·   %s"%[int(_data.get("chapter",1)),str(_data.get("title",""))],Vector2(18,96),370,14,GOLD,true)
  _text("Secteur %d/8"%clampi(int(_data.get("sector",1)),1,8),Vector2(522,96),128,14,LIGHT,false,HORIZONTAL_ALIGNMENT_RIGHT)
  _text(str(_data.get("objective","")),Vector2(18,117),504,19,CREAM,true,HORIZONTAL_ALIGNMENT_LEFT,14)

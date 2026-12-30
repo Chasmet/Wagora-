@@ -503,6 +503,14 @@ func burst(at:Vector3,enabled:bool)->void:
  burst_timer=.65
  for spark in spark_nodes:spark.position=at;spark.scale=Vector3.ONE;spark.show()
 
+var orbit=0.0
+var tilt=0.0
+var board=0.0
+var returning=false
+var walk=Vector2.ZERO
+var entry_pos=Vector2.ZERO
+var walking=false
+var walk_yaw=0.0
 func update_scene(d:float,v:float,dt:float,on_foot:bool,offset:float,jump:float,foot_d:float,foot_side:float,reduced:bool=false)->void:
  time+=dt
  if not is_instance_valid(wagon):return
@@ -521,8 +529,22 @@ func update_scene(d:float,v:float,dt:float,on_foot:bool,offset:float,jump:float,
   wagon.position=loop.point(d)+wagon.basis.y*0.16
  hero.visible=not on_foot;foot_model.visible=on_foot
  if on_foot:
-  var fp=position_at(foot_d)+right_at(foot_d)*foot_side;fp.y=maxf(ground_y(foot_d,foot_side),position_at(foot_d).y)+jump
-  foot_model.position=fp;foot_model.rotation.y=heading_at(foot_d)
+  var offset2=walk
+  var h=0.0
+  if board>0:
+   var t=smoothstep(0,.65,board)
+   if not returning:t=1-t
+   offset2=entry_pos*t
+   h=.57*(1-t)+sin(PI*t)*.55
+  var fp=base+Vector3(offset2.x,0,offset2.y).rotated(Vector3.UP,heading)
+  fp.y=maxf(ground_y(foot_d,foot_side)+.04,position_at(foot_d).y-.05)+jump+h
+  foot_model.position=wagon.position+(fp-wagon.position).limit_length(6.0)
+  foot_model.rotation.y=lerp_angle(foot_model.rotation.y,heading+walk_yaw,minf(1,dt*11))
+  var motion_name="Kovi_Run" if walking else "Kovi_Idle_Breathe"
+  if jump>0:motion_name="Kovi_Jump"
+  if kovi_action_time>0:motion_name=kovi_action;kovi_action_time-=dt
+  if board>0:motion_name="Kovi_Enter_Wagon" if returning else "Kovi_Exit_Wagon"
+  play_animation(foot_model,motion_name,board<=0)
  else:
   kovi_action_time=maxf(0,kovi_action_time-dt)
   var slope_lean:float=clampf(-wagon.rotation.x*.37,-.17,.17)
@@ -572,7 +594,8 @@ func update_scene(d:float,v:float,dt:float,on_foot:bool,offset:float,jump:float,
  var target:Vector3=position_at(anchor_d)+right_at(anchor_d)*nim_lateral+Vector3.UP*(nim_height+.17*sin(time*2.6))
  if not on_foot:
   target+=right_at(anchor_d)*offset*(1.0-clampf(absf(nim_lead)/6.0,0,1))
- if nim_state=="rest":target=wagon.position+wagon.basis*Vector3(.22,.72,-.16)
+ if on_foot:target=focus+Vector3(1.15+.42*sin(time*1.9),1.4+.22*cos(time*2.7),.65).rotated(Vector3.UP,heading)
+ elif nim_state=="rest":target=wagon.position+wagon.basis*Vector3(.22,.72,-.16)
  elif not inverted:
   target.y=maxf(target.y,ground_y(anchor_d,nim_lateral)+0.75)
  if inverted:
@@ -585,7 +608,7 @@ func update_scene(d:float,v:float,dt:float,on_foot:bool,offset:float,jump:float,
   nim.position=nim.position.lerp(target,1.0-exp(-dt*(5.2 if v>8 else 3.8)))
   var aim_yaw:float=heading_at(anchor_d)
   if motion.length_squared()>.06:aim_yaw=atan2(motion.x,motion.z)
-  nim.rotation=Vector3(0,lerp_angle(nim.rotation.y,aim_yaw,minf(1,dt*4.5)),sin(time*2.1)*.09)
+  nim.rotation=Vector3(0,lerp_angle(nim.rotation.y,aim_yaw,1-exp(-dt*5.5)),sin(time*2.1)*.09)
  nim_light.light_energy=0.0 if safe_mobile else 1.5+sin(time*2.6)*.38+nim_cast*2.0
  trail_cadence+=dt
  if reduced or graphic_profile>=3 or nim_state=="rest":
@@ -627,10 +650,14 @@ func update_scene(d:float,v:float,dt:float,on_foot:bool,offset:float,jump:float,
  var stable=focus-Vector3.UP*(jump*0.64)
  var desired=stable-direct*(4.85+v*0.032)+Vector3.UP*(2.36-3.1*uphill)
  if on_foot:desired=stable-direct*3.4+Vector3.UP*1.98
+ if not inverted and (absf(orbit)>.001 or absf(tilt)>.001):
+  var radius=4.2 if on_foot else 5.7
+  desired=stable-direct.rotated(Vector3.UP,orbit)*radius*cos(tilt)+Vector3.UP*(2.15+sin(tilt)*radius)
  if camera_first:camera.position=desired;camera_first=false
  else:camera.position=camera.position.lerp(desired,1.0-exp(-dt*9.5))
  var aim=stable+direct*3.15+Vector3.UP*(0.78+uphill*3.1)
  if is_instance_valid(boss) and total-d<38:aim.y+=(1.0-smoothstep(19.0,38.0,total-d))*0.69
+ if not inverted:aim=aim.lerp(stable+Vector3.UP*.95,smoothstep(0,.68,absf(orbit)+absf(tilt)))
  camera.look_at(aim,Vector3.UP)
  if inverted:
   # Le repère local reste continu aux deux tangentes verticales.
