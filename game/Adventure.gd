@@ -1,5 +1,5 @@
 extends Node3D
-## Route additions use old track distances and leave legacy event/coin indices intact.
+const Route=preload("res://game/Route.gd")
 ## Bounded meshes, no physics-body churn, no emitters or new sound streams.
 const BOOST_SPEED=75.0/3.6
 const BOOST_DURATION=4.0
@@ -34,7 +34,7 @@ static func arrow(w,p:Node3D,z:float,mat:Material)->void:
   var part=block(w,p,Vector3(.15,.06,.86),Vector3(side*.29,.25,z),mat)
   part.rotation.y=-side*.70
 static func make_obstacle(w,mark:Node3D,e:Dictionary,ch:int,sector:int)->void:
- var variant=(sector+int(e.d))%2
+ var variant=int(e.get("variant",(sector+int(e.d))%2))
  e["obstacle_name"]=NAMES[ch][variant]
  var rig=Node3D.new();mark.add_child(rig);e["obstacle_rig"]=rig;e["variant"]=variant
  var color=PALETTES[ch]
@@ -106,31 +106,7 @@ func _anchor(d:float,offset:float=0.0)->Node3D:
  var a=Node3D.new();add_child(a);a.position=_point(d,offset);a.rotation.y=world.heading_at(d);return a
 
 func plan_pads()->Array[float]:
- var result:Array[float]=[]
- # One preferred pad in each half. Keep at least 18 m from prior obstacle,
- # 34 m from the next and away from the magnetic loop/branch.
- for half in 2:
-  var best:float=-INF
-  var pick:float=-1.0
-  for x in range(36,int(world.total)-64,2):
-   var at=float(x)
-   if half==0 and at>world.total*.52:continue
-   if half==1 and at<world.total*.48:continue
-   if at>world.branch_start-54 and at<world.branch_start+55:continue
-   if world.loop.index>=0 and at>world.loop.mid-61 and at<world.loop.mid+36:continue
-   if not result.is_empty() and absf(result[0]-at)<100:continue
-   var back:float=at-3.0
-   var front:float=world.total-19.0-at
-   for ev in world.world_events:
-    if ev.d<=at:back=minf(back,at-ev.d)
-    else:front=minf(front,ev.d-at)
-   if back<10.0 or front<32.0:continue
-   var straight:float=absf(wrapf(world.heading_at(at+3)-world.heading_at(at-3),-PI,PI))
-   if straight>.55:continue
-   var score=minf(front,80)*1.6+minf(back,30)*.5-straight*38-absf(at/world.total-(.19 if half==0 else .76))*28
-   if score>best:best=score;pick=at
-  if pick>0:result.append(pick)
- return result
+ return Route.pad_positions(world.total)
 
 func prepare(w)->void:
  world=w
@@ -173,19 +149,8 @@ func tick(d:float)->void:
  if is_instance_valid(landmark):landmark.visible=absf(d-landmark_d)<96
 
 func _build_landmark()->void:
- var best=-INF
- for i in range(3,world.segments.size()-4):
-  var seg:Dictionary=world.segments[i]
-  var at:float=seg.start+seg.length*.5
-  if absf(at-world.branch_start)<42 or world.loop_clearance(at) or world.loop_clearance(at-10) or world.loop_clearance(at+10):continue
-  if absf(wrapf(world.heading_at(at+8)-world.heading_at(at-8),-PI,PI))>.2:continue
-  var gap=40.0
-  for e in world.world_events:gap=minf(gap,absf(float(e.d)-at))
-  for pad in pads:gap=minf(gap,absf(float(pad.d)-at))
-  if gap<11:continue
-  var score=gap-absf(at/world.total-.68)*25
-  if score>best:best=score;landmark_d=at
- if landmark_d<0:return
+ # Réserver 14 m rectilignes entre la rencontre et le premier obstacle.
+ landmark_d=33.0
  landmark=_anchor(landmark_d)
  var kind:int=(world.chapter+world.sector)%4
  var stone=paint(world,PALETTES[world.chapter]);var trim=paint(world,"344a58");var light=paint(world,"83e9e9",1.0)

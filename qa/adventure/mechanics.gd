@@ -18,23 +18,23 @@ func setup(c:int,s:int,d:float,mods:Dictionary={}):
  data.merge(mods,true)
  g.start_game(1,data)
 func go():
- if not "saves" in OS.get_user_data_dir():quit(2);return
+ if not OS.get_cmdline_user_args().has("--test") or not "saves" in OS.get_user_data_dir():quit(2);return
  g=load("res://game/Main.tscn").instantiate();root.add_child(g);g.set_process(false)
  await process_frame
  # Existing schema 2 file, with neither upgrades nor the new feature fields.
  var legacy={"chapter":1,"sector":0,"phase":"drive","distance":101.10,"driving":8.0,"cleared":1,"boss_stage":0,"health":88.0,"energy":92.0,"coins":656,"side":0,"fork_paid":false,"events":[],"collected":[]}
- # Recover the exact prior event/coin indices in that route by position,
- # reproducing a legitimate prior save format.
- setup(1,0,3.0)
- for i in g.world.world_events.size():
-  if g.world.world_events[i].d<101.1:legacy.events.append(i)
- for i in g.world.items.size():
-  if g.world.items[i].d<101.1:legacy.collected.append(i)
+ # Captured chapter 2 progress. The first obstacle and nine coins
+ # are behind the wagon on the original 0.3/0.4 course.
+ legacy.events=[0];legacy.collected=range(9)
+ var expected=Route.migrate_save(legacy.duplicate(true).merged({"schema":2}))
  verify(Saves.save(1,legacy),"Legacy save write")
  g.show_home();g.continue_game()
- verify(g.ch==1 and g.sector==0 and g.coins==656 and absf(g.d-101.1)<.01,"Progress lost")
+ verify(g.ch==1 and g.sector==0 and g.coins==656 and absf(g.d-expected.distance)<.01 and g.d>Route.START and g.d<101.1,"Progress lost")
  verify(g.health==88 and g.energy==92 and g.upgrades=={"hull":0,"boost":0,"nim":0},"Legacy stats")
- verify(Saves.load_slot(1).collected.map(func(v):return int(v))==legacy.collected and Saves.load_slot(1).events.map(func(v):return int(v))==legacy.events,"Old IDs changed")
+ verify(Saves.load_slot(1).collected.map(func(v):return int(v))==expected.collected and Saves.load_slot(1).events.map(func(v):return int(v))==expected.events,"IDs not remapped")
+ verify(Saves.load_slot(1).route_version==Route.ROUTE_VERSION,"Missing route version")
+ g.save_home();g.continue_game()
+ verify(is_equal_approx(g.d,expected.distance) and g.coins==656,"Second migration on reload")
  # Optional workshop purchase, persist and preserve on sector/chapter.
  g.show_pause();g.show_workshop()
  g.buy_upgrade("hull");g.buy_upgrade("boost");g.buy_upgrade("nim")
@@ -56,7 +56,7 @@ func go():
  tick(7)
  verify(g.world.adventure.pads[0].done and g.boost_time>4.0,"Boost activated")
  var peak=0.0
- for i in 70:
+ for i in 11:
   g._process(1.0/30)
   peak=maxf(peak,g.speed)
  verify(peak>20.7 and peak<=75.0/3.6+.0001,"Boost speed")
@@ -65,7 +65,7 @@ func go():
  verify(is_equal_approx(g.boost_time,before),"Paused boost")
  g.close_modal()
  g.dash.braking=true;tick(1);g.dash.braking=false
- verify(g.boost_time==0.0,"Brake cancels boost")
+ verify(before>0 and g.boost_time==0.0,"Brake cancels boost")
  verify(Saves.load_slot(1).boost_pads.map(func(v):return int(v)).has(0),"Pad consumed")
  g.save_game();g.show_home();g.continue_game()
  verify(g.world.adventure.pads[0].done and g.boost_time==0.0,"Pad repeated on reload")
@@ -88,7 +88,7 @@ func go():
  setup(0,1,branch-4,{"health":50.0})
  tick(90)
  verify(g.junction_choice==1 and g.health==78 and g.world.adventure.gold_done,"Safe route")
- # Old obstacle remains at exactly the old position with the same action.
+ # Check jump and collision at the adjusted location.
  setup(0,1,3.0)
  var event:Dictionary={}
  for e in g.world.world_events:

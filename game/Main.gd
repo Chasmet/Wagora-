@@ -2,7 +2,7 @@ extends Control
 const WorldScript=preload("res://game/World.gd")
 const Chapters=preload("res://game/Chapters.gd")
 const Saves=preload("res://game/SaveStore.gd")
-const VERSION="0.4.0"
+const VERSION="0.5.0"
 const GAME_FRACTION=0.72
 const Adventure=preload("res://game/Adventure.gd")
 const UPGRADE_COSTS=[45,85,130]
@@ -25,10 +25,22 @@ var render_image:TextureRect
 const Route=preload("res://game/Route.gd")
 const Story=preload("res://game/Story.gd")
 const Cockpit=preload("res://game/Cockpit.gd")
-const ChapterFlag=preload("res://game/ChapterFlag.gd")
+const Film=preload("res://game/Film.gd")
+const Dialogue=preload("res://game/Dialogue.gd")
+var film=Film.new()
+var cut_kind=""
+var cut_data:Dictionary={}
+var cut_line=-1
+var cut_title:Label
+var cut_name:Label
+var cut_marker:ColorRect
+var cut_background=false
+var cut_fade:ColorRect
+var cut_sound=false
+var boss_intro_seen=false
+var victory_seen=false
 signal narration_cue(chapter_index:int,line:String)
 var dash
-var flag
 var voice:AudioStreamPlayer
 var overlay:ColorRect
 var modal:VBoxContainer
@@ -57,16 +69,15 @@ var ambient_ch=-1
 var update_req:HTTPRequest
 var latest_url=""
 var update_check_busy=false
-var settings={"stability_rev":0,"graphics":0,"fps":60,"adaptive":true,"effects":false,"assist":true,"vibrate":true,"music":70,"sfx":90,"auto_update":true,"lang":0,"dynamic_camera":true}
+var settings={"stability_rev":0,"graphics":0,"fps":60,"adaptive":true,"effects":false,"assist":true,"vibrate":true,"music":70,"sfx":90,"dialogue":95,"auto_update":true,"lang":0,"dynamic_camera":true}
 var running=false
 var paused=false
 var mode_foot=false
 var cinematic=false
 var cut_time=0.0
-var cut_end=false
 var finale=false
 var cut_label:Label
-var cut_panel:PanelContainer
+var cut_panel:Control
 var cut_skip:Button
 var ch=0
 var slot=1
@@ -191,8 +202,6 @@ func _ready()->void:
  make_cinematic_ui()
  setup_audio()
  voice=AudioStreamPlayer.new();add_child(voice)
- flag=ChapterFlag.new();stack.add_child(flag);flag.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT);flag.hide()
- flag.finished.connect(_after_flag);flag.narration_cue.connect(_announce)
  show_home()
  if safe_mobile:_diag_begin()
  update_req=HTTPRequest.new();add_child(update_req);update_req.timeout=12.0
@@ -216,14 +225,14 @@ func setup_audio()->void:
   player.stream=_audio_clip(cue,false)
   player.max_polyphony=3 if cue=="collect" else 1
   add_child(player);fixed_sounds[cue]=player
-func sfx(name:String)->void:
+func sfx(name:String,trim_db:float=0.0)->void:
  if not fixed_sounds.has(name) or fixed_sounds[name].stream==null:return
  var player:AudioStreamPlayer=fixed_sounds[name]
  var now=Time.get_ticks_msec()
  if now-int(sound_last.get(name,-1000))<80:return
  sound_last[name]=now
  _diag("audio:"+name,false)
- player.volume_db=linear_to_db(maxf(0.001,float(settings.sfx)/100));player.play()
+ player.volume_db=linear_to_db(maxf(0.001,float(settings.sfx)/100))+trim_db;player.play()
 func make_theme()->Theme:
  var t=Theme.new();t.set_default_font_size(15)
  t.set_color("font_color","Label",CREAM)
@@ -310,7 +319,7 @@ func _commit_render_size()->void:
  if not is_instance_valid(sub) or not is_instance_valid(game_view):return
  if game_view.size.x<10 or game_view.size.y<10:return
  var logical=game_view.size
- if safe_mobile:logical=Vector2(game_view.size.x,maxf(2.0,stack.size.y*play_fraction))
+ if safe_mobile and not cinematic and phase=="drive":logical=Vector2(game_view.size.x,maxf(2.0,stack.size.y*play_fraction))
  var target=render_target_for(logical,float(get_window().size.x))
  if sub.size!=target:sub.size=target
 func _layout_game()->void:
@@ -341,6 +350,7 @@ func close_modal()->void:
  overlay.hide();paused=false;dash.set_input_enabled(can_drive())
  if running:sub.render_target_update_mode=SubViewport.UPDATE_WHEN_VISIBLE;_diag("resume")
 func _dispose_world()->void:
+ film.stop()
  # No queued old world while another 1500-node world is constructed.
  if is_instance_valid(world):
   var old:Node=world
@@ -355,7 +365,8 @@ func _dispose_council()->void:
   old.get_parent().remove_child(old)
   old.free()
 func show_home()->void:
- running=false;paused=false;cinematic=false;finale=false;lock_modal=false;dash.set_input_enabled(false);flag.hide();voice.stop();alert_panel.hide()
+ cut_kind="";cut_background=false
+ running=false;paused=false;cinematic=false;finale=false;lock_modal=false;dash.set_input_enabled(false);voice.stop();alert_panel.hide()
  if is_instance_valid(ambient):ambient.stop()
  if is_instance_valid(wheels):wheels.stop()
  home.show();game_view.hide();dash.hide();overlay.hide();sub.render_target_update_mode=SubViewport.UPDATE_DISABLED
@@ -446,7 +457,7 @@ func show_settings()->void:
    if pair[1]=="dynamic_camera" and is_instance_valid(world):world.dynamic_camera=on
    store_settings())
  m.add_child(label("AUDIO",13,GOLD))
- for pair in [["Ambiance","music"],["Effets sonores","sfx"]]:
+ for pair in [["Ambiance","music"],["Effets sonores","sfx"],["Dialogues","dialogue"]]:
   row=hbox(m);l=label(pair[0]);l.custom_minimum_size.x=145;row.add_child(l);var sl=HSlider.new();sl.max_value=100;sl.value=float(settings[pair[1]]);sl.size_flags_horizontal=Control.SIZE_EXPAND_FILL;row.add_child(sl);sl.value_changed.connect(func(v):settings[pair[1]]=v;store_settings())
  if safe_mobile:m.add_child(button("Diagnostic stabilité",show_diagnostic,49))
  m.add_child(label("MISES À JOUR",13,GOLD));m.add_child(label("Version actuelle : "+VERSION,14))
@@ -516,7 +527,7 @@ func show_map()->void:
    for j in Route.SECTORS:m.add_child(label("       %s   %s"%["✓" if j<sector else "›" if j==sector else "·",Story.NAMES[i][j]],15,CREAM if j==sector else MUTED))
 func guide()->void:
  var m=open_modal("Piloter Sillage")
- for pair in [["Avancer","Sillage avance automatiquement. Les descentes accélèrent le wagon. Choisis une voie au joystick : verte pour réparer, dorée pour les trésors."],["Accélérateurs","Traverse les chevrons bleus pour gagner de la vitesse pendant 4 secondes. Freiner ou approcher un obstacle met fin à l’accélération."],["Voie dorée","Saute au-dessus de la barre dorée pour gagner 18 pièces supplémentaires."],["Atelier","Dans la pause, améliore le blindage, la durée de l’accélération et la régénération de Nim avec tes pièces."],["Sauter","Appuie à quelques mètres des bandes jaunes. À grande vitesse, saute à 6 mètres."],["Freiner","Appuie sur Freiner avant un portique orange : Sillage ralentit et le franchit seul."],["Attaquer","Dès que Nim repère un ennemi, lance une impulsion violette."],["Agir","Une seule pression ouvre un signal. Les secteurs s’enchaînent automatiquement."],["Faire une pause","Touche le décor pour ouvrir la carte, le sac ou les réglages."]]:
+ for pair in [["Avancer","Sillage avance automatiquement. Les descentes accélèrent le wagon. Choisis une voie au joystick : verte pour réparer, dorée pour les trésors."],["Accélérateurs","Traverse les chevrons bleus pour gagner de la vitesse pendant 4 secondes au maximum, hors améliorations. Freiner ou approcher un obstacle met fin à l’accélération."],["Voie dorée","Saute au-dessus de la barre dorée pour gagner 18 pièces supplémentaires."],["Atelier","Dans la pause, améliore le blindage, la durée de l’accélération et la régénération de Nim avec tes pièces."],["Sauter","Appuie à quelques mètres des bandes jaunes. À grande vitesse, saute à 6 mètres."],["Freiner","Appuie sur Freiner avant un portique orange : Sillage ralentit et le franchit seul."],["Attaquer","Dès que Nim repère un ennemi, lance une impulsion violette."],["Agir","Une seule pression ouvre un signal. Les secteurs s’enchaînent automatiquement."],["Faire une pause","Touche le décor pour ouvrir la carte, le sac ou les réglages."]]:
   m.add_child(label(pair[0],19,GOLD));m.add_child(label(pair[1],16))
  m.add_child(button("J’ai compris",close_modal,54,true))
 func show_bag()->void:
@@ -531,7 +542,7 @@ func repair()->void:
 func show_workshop()->void:
  var m=open_modal("Atelier de Sillage")
  m.add_child(label("Réserve : %d pièces"%coins,21,GOLD))
- var effects={"hull":"Réduit de 10 % les dégâts par niveau (jusqu’à 30 %).","boost":"Prolonge l’accélération de 0,4 s par niveau.","nim":"Régénère 2 points d’énergie supplémentaires par seconde et par niveau."}
+ var effects={"hull":"Réduit de 10 % les dégâts par niveau (jusqu’à 30 %).","boost":"Départ plus vif et jusqu’à 0,4 s d’accélération en plus par niveau.","nim":"Régénère 2 points d’énergie supplémentaires par seconde et par niveau."}
  for key in ["hull","boost","nim"]:
   var level:int=upgrades[key]
   m.add_child(label("%s · %d/3"%[UPGRADE_LABELS[key],level],18,GOLD))
@@ -559,6 +570,10 @@ func can_drive()->bool:
 func at_finish()->bool:
  return d>=world.total-Route.STOP-0.001
 func start_game(s:int,data:Dictionary,opening:bool=false)->void:
+ data=Route.migrate_save(data)
+ boss_intro_seen=bool(data.get("boss_intro_seen",int(data.get("boss_stage",0))>0))
+ victory_seen=bool(data.get("victory_seen",data.get("phase","") in ["pending","complete"]))
+ cut_kind="";cut_background=false
  slot=s;ch=int(data.get("chapter",0));sector=int(data.get("sector",0))
  coins=int(data.get("coins",0));health=float(data.get("health",100));energy=float(data.get("energy",100))
  upgrades={"hull":0,"boost":0,"nim":0}
@@ -570,12 +585,12 @@ func start_game(s:int,data:Dictionary,opening:bool=false)->void:
  if opening or data.is_empty():phase="flag"
  speed=clampf(float(data.get("entry_speed",0)),0.0,Adventure.BOOST_SPEED);cruise_active=true;brake_latch=false;nim_cooldown=8;mode_foot=false;running=false;finale=false;cinematic=false;paused=false;lock_modal=false
  beat=0;beat_ok=false;jump_timer=0;jump_value=0;pulse=0;toast_left=0;alert_left=0;next_save=7;loop_started=false
- dash.set_input_enabled(false);flag.hide();home.hide();overlay.hide();game_view.show();cut_panel.hide();alert_panel.hide();voice.stop()
+ dash.set_input_enabled(false);home.hide();overlay.hide();game_view.show();cut_panel.hide();alert_panel.hide();voice.stop()
  sub.render_target_update_mode=SubViewport.UPDATE_WHEN_VISIBLE
  _diag("before_world_build")
  _dispose_world()
  _dispose_council()
- if phase=="complete":
+ if phase=="complete" and victory_seen:
   running=true;show_council();return
  world=WorldScript.new();world.safe_mobile=safe_mobile;world.dynamic_camera=bool(settings.dynamic_camera);sub.add_child(world);world.create(ch,clampi(int(settings.graphics),0,3),sector)
  _calculate_chapter_length()
@@ -599,9 +614,14 @@ func start_game(s:int,data:Dictionary,opening:bool=false)->void:
   ambient_ch=ch
  if ambient.stream and not ambient.playing:ambient.play()
  if wheels.stream and not wheels.playing:wheels.play()
- if phase=="pending":summary_screen();return
- if phase=="flag":
-  cinematic=true;dash.hide();game_view.anchor_bottom=1.0;flag.start(ch,Chapters.TITLES[ch]);save_game()
+ if phase in ["pending","complete"]:
+  if not victory_seen:begin_cut("victory")
+  else:summary_screen()
+ elif phase=="flag":
+  save_game()
+  begin_cut("intro")
+ elif sector==7 and at_finish() and not boss_intro_seen:
+  begin_cut("boss")
  else:enter_drive()
 func _calculate_chapter_length()->void:
  sector_lengths.clear();chapter_length=0.0
@@ -625,7 +645,7 @@ func advance_sector()->void:
  banner("Secteur %d/8 · %s"%[sector+1,Story.NAMES[ch][sector]],2.2)
 func save_game()->bool:
  if not running or not is_instance_valid(world):return false
- var state={"phase":phase,"chapter":ch,"sector":sector,"cleared":ch+int(phase in ["pending","complete"]),"distance":d,"driving":driving,"boss_stage":boss_stage,"coins":coins,"health":health,"energy":energy,"side":junction_choice,"fork_paid":fork_paid,"events":[],"collected":[],"upgrades":upgrades.duplicate(),"boost_pads":[],"gold_done":world.adventure.gold_done,"gold_armed":world.adventure.gold_armed}
+ var state={"route_version":Route.ROUTE_VERSION,"boss_intro_seen":boss_intro_seen,"victory_seen":victory_seen,"phase":phase,"chapter":ch,"sector":sector,"cleared":ch+int(phase in ["pending","complete"]),"distance":d,"driving":driving,"boss_stage":boss_stage,"coins":coins,"health":health,"energy":energy,"side":junction_choice,"fork_paid":fork_paid,"events":[],"collected":[],"upgrades":upgrades.duplicate(),"boost_pads":[],"gold_done":world.adventure.gold_done,"gold_armed":world.adventure.gold_armed}
  for pad in world.adventure.pads:
   if pad.done:state.boost_pads.append(pad.id)
  for pair in [[world.items,"collected"],[world.world_events,"events"]]:
@@ -634,18 +654,12 @@ func save_game()->bool:
  saved_ok=Saves.save(slot,state)
  if not saved_ok:notify("Sauvegarde impossible. Vérifie l’espace libre.")
  return saved_ok
-func _announce(index:int,line:String)->void:
- narration_cue.emit(index,line)
- var path="res://assets/audio/dialogues/fr/chapitre_%02d.ogg"%(index+1)
- if ResourceLoader.exists(path):
-  voice.stream=load(path);voice.volume_db=linear_to_db(maxf(0.001,float(settings.sfx)/100));voice.play()
-func _after_flag()->void:
- if running and phase=="flag":begin_cut(false)
 func enter_drive()->void:
  phase="drive";cinematic=false;cut_panel.hide();game_view.anchor_bottom=play_fraction
  _layout_game()
  dash.show();dash.set_input_enabled(true);world.camera_first=true;save_game()
- if d<5:banner(Story.LINES[ch][sector],4.8)
+ if d<5:banner(Story.LINES[ch][sector],3.0)
+ elif sector==7 and at_finish():banner(Story.NAMES[ch][7]+"   •   Observe le cercle",1.65)
  refresh_hud()
 func summary_screen()->void:
  cinematic=false;cut_panel.hide();speed=0;dash.hide();alert_panel.hide();game_view.anchor_bottom=1
@@ -659,25 +673,119 @@ func summary_screen()->void:
  m.add_child(button("Commencer le chapitre %02d"%(ch+2),next_chapter,65,true))
  m.add_child(button("Retour à l’accueil",save_home,52))
 func next_chapter()->void:
- if phase!="pending" or not lock_modal or sector!=7 or ch>=9 or not at_finish() or boss_stage!=3 or driving<300:return
+ if phase!="pending" or not lock_modal or sector!=7 or ch>=9 or not at_finish() or boss_stage!=3:return
  start_game(slot,{"chapter":ch+1,"coins":coins,"upgrades":upgrades.duplicate()},true)
 func make_cinematic_ui()->void:
- cut_panel=PanelContainer.new();stack.add_child(cut_panel);cut_panel.anchor_left=0.03;cut_panel.anchor_right=0.97;cut_panel.anchor_top=0.68;cut_panel.anchor_bottom=0.97
- cut_panel.add_theme_stylebox_override("panel",style(Color("#0a2028"),GOLD,10))
- var col=vbox(cut_panel,12);cut_label=label("",19,CREAM,HORIZONTAL_ALIGNMENT_CENTER);cut_label.size_flags_vertical=Control.SIZE_EXPAND_FILL;col.add_child(cut_label);cut_skip=button("Passer",finish_cut,54);col.add_child(cut_skip);cut_panel.hide()
-func begin_cut(ending:bool)->void:
- cinematic=true;cut_time=0;cut_end=ending;speed=0;dash.set_input_enabled(false);dash.hide()
- alert_panel.hide();game_view.anchor_bottom=1.0;cut_panel.show();cut_skip.text="Passer"
- cut_label.text=Story.OUTRO[ch] if ending else Story.INTRO[ch]
+ cut_panel=Control.new();stack.add_child(cut_panel);cut_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+ cut_panel.mouse_filter=Control.MOUSE_FILTER_STOP
+ cut_fade=ColorRect.new();cut_panel.add_child(cut_fade);cut_fade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+ cut_fade.mouse_filter=Control.MOUSE_FILTER_IGNORE;cut_fade.color=Color("#04161d")
+ var bands=Gradient.new()
+ bands.offsets=PackedFloat32Array([0.0,.165,.68,.84,1.0])
+ bands.colors=PackedColorArray([Color("#02171bf5"),Color("#02171b00"),Color("#02171b00"),Color("#02171bf1"),Color("#02171b")])
+ var texture=GradientTexture2D.new();texture.gradient=bands;texture.width=4;texture.height=256
+ texture.fill_from=Vector2.ZERO;texture.fill_to=Vector2.DOWN
+ var shade=full_texture(cut_panel,texture);shade.stretch_mode=TextureRect.STRETCH_SCALE;shade.mouse_filter=Control.MOUSE_FILTER_IGNORE
+ var head=hbox(cut_panel,12);head.anchor_left=.045;head.anchor_right=.955;head.anchor_top=.043;head.anchor_bottom=.098
+ cut_title=label("",17,CREAM);cut_title.size_flags_horizontal=Control.SIZE_EXPAND_FILL;head.add_child(cut_title)
+ cut_title.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+ cut_skip=button("Passer",finish_cut,46);cut_skip.custom_minimum_size.x=96;cut_skip.size_flags_horizontal=Control.SIZE_SHRINK_END
+ cut_skip.add_theme_stylebox_override("normal",style(Color("#081f24ad"),Color("#dfc59a8a"),22));head.add_child(cut_skip)
+ var col=vbox(cut_panel,7);col.anchor_top=.785;col.anchor_bottom=.965;col.anchor_left=.06;col.anchor_right=.94
+ col.alignment=BoxContainer.ALIGNMENT_CENTER
+ cut_name=label("",16,GOLD,HORIZONTAL_ALIGNMENT_CENTER);col.add_child(cut_name)
+ cut_label=label("",22,Color("#fff5e3"),HORIZONTAL_ALIGNMENT_CENTER);col.add_child(cut_label)
+ for line in [cut_name,cut_label,cut_title]:
+  line.add_theme_color_override("font_shadow_color",Color("#001012"))
+  line.add_theme_constant_override("shadow_offset_y",2)
+  line.add_theme_constant_override("shadow_outline_size",4)
+ var rail=ColorRect.new();cut_panel.add_child(rail);rail.color=Color("#ffffff35")
+ rail.anchor_left=.075;rail.anchor_right=.925;rail.anchor_top=.968;rail.anchor_bottom=.968;rail.offset_bottom=2
+ cut_marker=ColorRect.new();rail.add_child(cut_marker);cut_marker.anchor_bottom=1.0;cut_marker.color=GOLD
+ cut_panel.hide()
+
+func begin_cut(kind:String)->void:
+ cinematic=true;cut_time=0;cut_kind=kind;cut_line=-1;speed=0;dash.set_input_enabled(false);dash.hide()
+ alert_panel.hide();game_view.anchor_bottom=1.0;cut_panel.show();cut_marker.anchor_right=0
+ _resize_3d()
+ cut_sound=false;cut_fade.modulate.a=1.0
+ cut_skip.text="Terminer" if finale else "Passer"
+ var key="%02d_%s"%[ch+1,kind]
+ cut_data=Dialogue.SCENES[key]
+ match kind:
+  "intro":cut_title.text="CH. %02d    /    %s"%[ch+1,Chapters.TITLES[ch]]
+  "boss":cut_title.text="DUEL    /    "+Story.NAMES[ch][7]
+  "victory":cut_title.text="VICTOIRE    /    "+Chapters.STATIONS[ch]
+  "council":cut_title.text="ÉLYTRON    /    Le Conseil des Cinq"
+ if not finale:film.start(world,kind,d,bool(settings.effects))
+ _subtitle(0)
+ _diag("cinema:"+key)
+ # Un seul flux Vorbis mono précalculé par scène. Aucune boucle ni rappel audio.
+ voice.stop();voice.stream_paused=false
+ voice.stream=_audio_clip("film/"+key,false)
+ if voice.stream!=null and settings.dialogue>0:
+  voice.volume_db=linear_to_db(float(settings.dialogue)/100.0)
+  voice.play()
+
+func _subtitle(index:int)->void:
+ if cut_line==index:return
+ cut_line=index
+ var pair:Array=cut_data.lines[index]
+ cut_name.text=String(pair[0]).to_upper()
+ cut_name.add_theme_color_override("font_color",Color("#96ebd4") if pair[0]=="Kovi" else GOLD)
+ cut_label.text=pair[1]
+ narration_cue.emit(ch,pair[1])
+
+func _advance_cut(dt:float)->void:
+ var length:float=cut_data.duration
+ # La simulation, le mode muet ou une sortie audio indisponible gardent une horloge autonome.
+ var previous=cut_time
+ cut_time+=dt
+ if not qa_mode and voice.playing:
+  var audio_time=voice.get_playback_position()+AudioServer.get_time_since_last_mix()
+  if audio_time>.02 and absf(cut_time-audio_time)<.45:
+   cut_time=clampf(lerpf(cut_time,audio_time,.22),previous+dt*.92,previous+dt*1.08)
+ var p=clampf(cut_time/length,0.0,1.0)
+ cut_marker.anchor_right=p
+ cut_fade.modulate.a=1.0-smoothstep(.0,.045,p)
+ if cut_kind in ["victory","council"]:cut_fade.modulate.a+=smoothstep(.955,1.0,p)
+ if not cut_sound and settings.sfx>0:
+  if cut_kind=="boss" and p>=.22:
+   cut_sound=true;sfx("impact",-10.0)
+  elif cut_kind=="victory" and p>=.705:
+   cut_sound=true;sfx("pulse",-10.0)
+ _subtitle(int(cut_time>=float(cut_data.split)))
+ if finale and is_instance_valid(council_cam):
+  var pan=bool(settings.dynamic_camera) and not bool(settings.effects)
+  if p<.5:
+   var t=smoothstep(.0,.49,p) if pan else .6
+   council_cam.position=Vector3(lerpf(0.0,-2.85,t),lerpf(2.4,1.7,t),lerpf(5.5,.7,t))
+   council_cam.look_at(Vector3(lerpf(0.0,-3.15,t),1.42,-2.56))
+  else:
+   var t=smoothstep(.51,1.0,p) if pan else .3
+   council_cam.position=Vector3(-1.3+1.5*t,1.58+.94*t,.44+5.3*t)
+   council_cam.look_at(Vector3(-1.6+1.6*t,1.42,-2.9))
+  if p>.80:cut_title.text="À SUIVRE    /    WAGORA II"
+ elif is_instance_valid(world):film.sample(p,dt)
+ if cut_time>=length:finish_cut()
+
 func finish_cut()->void:
- if not cinematic or not cut_panel.visible:return
+ if not cinematic or not cut_panel.visible or cut_background:return
+ var kind=cut_kind
+ voice.stop();film.stop()
+ cut_panel.hide();cut_kind="";cinematic=false
  if finale:show_home();return
- if cut_end:
+ if kind=="victory":
+  victory_seen=true
+  save_game()
   if phase=="complete":show_council()
   else:summary_screen()
- else:enter_drive()
+ else:
+  if kind=="boss":
+   boss_intro_seen=true;beat=0.0;beat_ok=false
+  enter_drive()
 func show_council()->void:
- # Real GLB room and five separate V2 models; prototype final native 3D sequence.
+ # Le Conseil apparaît sur sa station après la dernière victoire.
  finale=true;cinematic=true;cut_time=0;cut_panel.show();dash.hide();game_view.anchor_bottom=1
  _dispose_world()
  council=Node3D.new();sub.add_child(council)
@@ -691,7 +799,7 @@ func show_council()->void:
  var fill=OmniLight3D.new();fill.position=Vector3(0,3,2);fill.omni_range=15;fill.light_color=Color("#7fe2ff");fill.light_energy=2.2;council.add_child(fill)
  var en=WorldEnvironment.new();en.environment=Environment.new();en.environment.background_mode=Environment.BG_COLOR;en.environment.background_color=Color("#061526");en.environment.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR;en.environment.ambient_light_color=Color("#83b8d5");en.environment.ambient_light_energy=0.5;council.add_child(en)
  council_cam=Camera3D.new();council.add_child(council_cam);council_cam.position=Vector3(0,2.4,5.5);council_cam.look_at(Vector3(0,1.3,-3));council_cam.current=true
- cut_label.text="Élytron — En orbite autour de la Terre\nVeyran : « Impossible ! Le Projet Renaissance devait réussir ! »";cut_skip.text="Terminer"
+ begin_cut("council")
 
 func notify(text:String)->void:
  toast=text;toast_left=2.1
@@ -780,7 +888,7 @@ func step_route(dt:float)->void:
  var cruise_limit:float=clampf(Route.SPEED-slope*12.0,11.0,15.5)
  var limit:float=cruise_limit
  var event_gap:float=INF if e.is_empty() else world.loop.physical(e.d)-world.loop.physical(d)
- var limited:bool=brake or event_gap<30.0 or world.loop_clearance(d) or (d>=world.branch_start-20 and d<world.branch_start+24) or d>=world.total-68
+ var limited:bool=brake or event_gap<24.0 or world.loop_clearance(d) or (d>=world.branch_start-20 and d<world.branch_start+24) or d>=world.total-38
  if limited:boost_time=0.0
  if boost_time>0.0:
   limit=Adventure.BOOST_SPEED
@@ -834,9 +942,9 @@ func step_route(dt:float)->void:
    if not limited and not brake and speed>3.0:
     boost_time=Adventure.BOOST_DURATION+.4*float(upgrades.boost)
     # First kick, then controlled acceleration to the capped speed.
-    speed=minf(Adventure.BOOST_SPEED,speed+2.3)
+    speed=minf(Adventure.BOOST_SPEED,speed+2.3+1.25*float(upgrades.boost))
     _diag("boost:"+str(pad.id),false)
-    banner("Accélération magnétique",1.3);sfx("pulse")
+    notify("Accélération magnétique");sfx("pulse")
    save_game()
  if not e.is_empty():
   var gap=world.loop.physical(e.d)-world.loop.physical(d)
@@ -868,15 +976,15 @@ func step_route(dt:float)->void:
   if sector<7:
    advance_sector()
   else:
-   speed=0;save_game();banner(Story.NAMES[ch][7]+"   •   Observe le cercle",2.0)
+   speed=0;save_game();begin_cut("boss")
 func boss_input(action:String)->void:
- if sector!=7 or boss_stage>=3 or beat_ok or beat<0.65:return
+ if not can_drive() or not at_finish() or sector!=7 or boss_stage>=3 or beat_ok or beat<0.65:return
  if Route.BOSS_MOVES[ch][boss_stage]!=action:return
  if action=="attack":fire(world.position_at(world.total-9)+Vector3.UP*1.64)
  else:sfx("pulse")
  beat_ok=true
 func boss_step(dt:float)->void:
- if boss_stage>=3 or phase!="drive":return
+ if not can_drive() or boss_stage>=3 or not at_finish():return
  beat+=dt
  var duration=4.5-0.1*ch
  var goal=Route.BOSS_MOVES[ch][boss_stage]
@@ -890,14 +998,10 @@ func boss_step(dt:float)->void:
  beat_ok=false;boss_stage+=1;world.impact(0.45);sfx("impact")
  world.burst(world.position_at(world.total-9)+Vector3.UP*1.7,not settings.effects)
  if boss_stage<3:save_game();return
- if driving<300:
-  # Reject inconsistent progress even if a save was truncated or edited.
-  start_game(slot,{"chapter":ch,"coins":coins,"upgrades":upgrades.duplicate()},true)
-  return
  world.warp_ring.hide()
- if is_instance_valid(world.boss):world.boss.hide()
+ victory_seen=false
  phase="complete" if ch==9 else "pending"
- save_game();begin_cut(true)
+ save_game();begin_cut("victory")
 func refresh_hud()->void:
  var remaining=maxi(0,ceili(world.loop.physical(world.total-Route.STOP)-world.loop.physical(d)))
  var objective="%s  ·  %d m"%[Story.NAMES[ch][sector],remaining]
@@ -963,30 +1067,18 @@ func _process(dt:float)->void:
  if settings.auto_update and not qa_mode:
   update_clock+=dt
   if update_clock>=900.0:update_clock=0.0;check_update()
- if not running:return
+ if not running or cut_background:return
  diag_clock+=dt
  if diag_clock>=1.0:diag_clock=0.0;_diag("heartbeat")
- ambient.volume_db=linear_to_db(maxf(0.001,float(settings.music)/100))-8.0+sin(d*0.013+ch)*1.5
+ ambient.volume_db=linear_to_db(maxf(0.001,float(settings.music)/100))-(18.0 if cinematic else 8.0)+sin(d*0.013+ch)*1.5
  ambient.pitch_scale=0.88+float(ch%4)*0.065+sin(d*0.002)*0.035
  wheels.volume_db=linear_to_db(maxf(0.001,float(settings.sfx)/100*clampf(speed/14,0,1)))-8 if not paused else -75
  wheels.pitch_scale=0.65+clampf(speed/17,0,1)*0.7
  if paused:return
- if finale:
-  cut_time+=dt
-  if cut_time>5:cut_label.text="Dorian Vale — « Une créature a sauvé la Terre ? Retrouvez-la ! »"
-  if cut_time>10:cut_label.text="Le Conseil des Cinq exige des comptes.\nÀ suivre — WAGORA II."
-  if is_instance_valid(council_cam):council_cam.position.x=sin(cut_time*0.17);council_cam.look_at(Vector3(0,1.3,-3))
+ if cinematic:
+  _advance_cut(dt)
   return
  if not is_instance_valid(world):return
- if cinematic:
-  world.update_scene(d,0,dt,false,0,0,d,2,true)
-  if flag.visible:return
-  cut_time+=dt
-  world.camera.position=world.wagon.position+Vector3(sin(cut_time*0.31+0.35)*3.1,2.4,-5.0).rotated(Vector3.UP,world.heading_at(d))
-  world.camera.look_at(world.wagon.position+Vector3.UP*0.6)
-  if cut_time>7 and not cut_end:cut_label.text=Chapters.GOALS[ch]+"\n\nSillage avance automatiquement.\nTouche le décor pour mettre en pause."
-  if cut_time>11 or (cut_end and cut_time>7):finish_cut()
-  return
  dt=minf(dt,0.1)
  toast_left-=dt;alert_left-=dt
  if alert_left<=0:alert_panel.hide()
@@ -1038,9 +1130,20 @@ func back()->void:
 func _notification(what:int)->void:
  if not is_node_ready():return
  if what==NOTIFICATION_WM_GO_BACK_REQUEST:back()
+ if what==NOTIFICATION_APPLICATION_RESUMED or what==NOTIFICATION_APPLICATION_FOCUS_IN:
+  if cut_background:
+   cut_background=false
+   voice.stream_paused=false
+   if cinematic and is_instance_valid(world):world.process_mode=Node.PROCESS_MODE_INHERIT
+   if finale and is_instance_valid(council):council.process_mode=Node.PROCESS_MODE_INHERIT
  if what==NOTIFICATION_APPLICATION_PAUSED or what==NOTIFICATION_APPLICATION_FOCUS_OUT:
   dash.clear_input()
   if running:_diag("background")
+  if running and cinematic:
+   cut_background=true
+   voice.stream_paused=true
+   if is_instance_valid(world):world.process_mode=Node.PROCESS_MODE_DISABLED
+   if is_instance_valid(council):council.process_mode=Node.PROCESS_MODE_DISABLED
   if running and not finale:save_game()
   if can_drive():show_pause()
 

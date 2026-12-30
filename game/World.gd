@@ -170,8 +170,7 @@ func build_rails()->void:
  segments=Route.layout(chapter,sector)
  total=float(segments[-1].start)+float(segments[-1].length)
  loop.prepare(segments,total,chapter,sector)
- # Actual short breaks in straight track use the same old jump events.
- # Do not change any positions, identifiers or saved rail coordinates.
+ # Une rupture de rail utilise son événement de saut, sans double obstacle.
  for event in Route.events(chapter,sector,total):
   if rail_gaps.size()>=1:break
   if event.kind!="jump" or chapter not in [0,2,4,5,8] or (chapter==0 and sector==0):continue
@@ -378,10 +377,9 @@ func spawn_entities()->void:
  var gifts=[GIFT,PIECE]
  var sizes=[0.0,0.0]
  var centers=[Vector3.ZERO,Vector3.ZERO]
- for i in range(48):
-  var at=18.0+(total-82.0)*float(i/3)/16.0+2.6*(i%3)
-  if loop.contains(at):continue
-  if at>branch_start-4 and at<branch_start+28:continue
+ var coin_positions=Route.coin_positions(chapter,sector,total)
+ for i in coin_positions.size():
+  var at=coin_positions[i]
   var side=0.0
   var k=0 if (i%15==8) else 1
   var holder=Node3D.new();holder.name="Objet_%02d"%i;scenery.add_child(holder);holder.position=position_at(at)+Vector3.UP*0.61

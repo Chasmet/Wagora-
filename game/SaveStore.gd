@@ -29,7 +29,9 @@ static func valid(data:Dictionary)->bool:
  if won!=(b==3) or (b>0 and s!=7):return false
  if data.cleared!=c+int(won):return false
  if data.driving<0 or data.distance<3 or data.health<=0:return false
- if won and data.driving<300:return false
+ if data.has("route_version") and data.route_version!=5:return false
+ for key in ["boss_intro_seen","victory_seen"]:
+  if data.has(key) and typeof(data[key])!=TYPE_BOOL:return false
  return true
 
 static func count_old()->int:
@@ -68,7 +70,7 @@ static func latest()->int:
  var stamp=0.0
  for i in range(1,11):
   var data=load_slot(i)
-  if data.get("phase")=="complete":continue
+  if data.get("phase")=="complete" and data.get("victory_seen",true):continue
   if float(data.get("saved_at",0))>stamp:
    best=i;stamp=float(data.saved_at)
  return best

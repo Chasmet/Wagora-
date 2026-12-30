@@ -2,7 +2,7 @@ extends RefCounted
 # Inversions du Sillage. L'abscisse de sauvegarde reste celle du terrain.
 # L'arc réellement suivi est mesuré en mètres à partir de la courbe 3D.
 const Route=preload("res://game/Route.gd")
-const SCHEDULE=[[0,2,5],[1,3,6],[0,1,7],[2,4,6],[0,3,5],[1,4,7],[0,5,6],[1,3,7],[2,5,7],[0,4,6]]
+const SCHEDULE=Route.LOOP_SECTORS
 const HEIGHT=[8.5,10.5,8.0,12.5,10.0,14.0,12.0,10.0,13.2,15.0]
 const WIDTH=[8.5,9.5,8.5,10.0,11.0,10.3,9.5,8.0,11.0,11.4]
 const COLORS=["72ffbd","b2ff84","cf8aff","ff8334","6eeeff","b4ecff","ffc75c","ff9846","a38fff","6fffea"]
@@ -19,18 +19,9 @@ var light_color:Color
 var local_h=0.0
 func prepare(segments:Array,total:float,ch:int,sector:int)->void:
  if sector not in SCHEDULE[ch]:return
- var events=Route.events(ch,sector,total)
- var best=-INF
- for i in range(3,segments.size()-5):
-  if segments[i].curve or segments[i-1].curve or segments[i+1].curve:continue
-  var x=float(segments[i].start)+4.0
-  if x<94 or x>total-85 or (x>total*.43-55 and x<total*.43+60):continue
-  var gap=100.0
-  for ev in events:gap=minf(gap,absf(ev.d-x))
-  if gap<=17:continue
-  var score=gap+4.0*sin(i*1.1+ch*1.8+sector)-2.5*absf(segments[i].slope)
-  if score>best:best=score;index=i;mid=x
- if index<0:return
+ # Trois rails droits réservés par Route.layout, après la bifurcation.
+ index=segments.size()-6
+ mid=float(segments[index].start)+4.0
  var seg=segments[index]
  var start:Vector3=segments[index-1].p
  side=Vector3.RIGHT.rotated(Vector3.UP,seg.angle)

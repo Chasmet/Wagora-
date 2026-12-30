@@ -31,21 +31,9 @@ func prepare(w,ch:int,sector:int)->void:
  if not sector in [0,2,5,SPECIAL[ch]]:return
  _rng.seed=38417+ch*173+sector*101
  _mirror=1.0 if (sector+ch)%2 else -1.0
- # Les voies libres sont évaluées APRÈS la génération de tous les obstacles.
- var best:=-INF
- var target:=0.08 if sector==0 else _rng.randf_range(0.16,0.82)
- for m in range(36,int(w.total)-48):
-  if m>=w.branch_start-34 and m<=w.branch_start+40:continue
-  if w.has_method("loop_clearance") and (w.loop_clearance(m) or w.loop_clearance(m-15) or w.loop_clearance(m+4)):continue
-  var back:=minf(m,60.0);var front:=minf(w.total-m,60.0)
-  for e in w.world_events:
-   if e.d<=m:back=minf(back,m-e.d)
-   else:front=minf(front,e.d-m)
-  if minf(front,back)<26.0:continue
-  var straight:=cos(w.heading_at(m)-w.heading_at(m-13.0))
-  var score:=minf(37,front)+minf(35,back)+straight*16.0-absf(m/w.total-target)*35.0
-  if score>best:best=score;marker=m
- if marker<0:return
+ # Une scène de 5 m de large sur la première ligne droite, après les
+ # chevrons et avant le premier portail. Aucun obstacle à cet endroit.
+ marker=19.0
  position=w.position_at(marker);rotation.y=w.heading_at(marker)
  if not world.safe_mobile:_build()
 
