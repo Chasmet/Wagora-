@@ -5,6 +5,8 @@ signal jump_requested()
 signal brake_requested()
 signal attack_requested()
 signal interact_requested()
+signal context_requested()
+signal exit_requested()
 
 const NOMINAL_WIDTH := 540.0
 const STICK := 4
@@ -32,6 +34,10 @@ var braking := false
 var _enabled := true
 var _fingers := {}
 var _keys := {}
+var _joy_keys := {}
+var _joy_axis:=Vector2.ZERO
+var _wide:=false
+var _hud_x:=0.0
 var _stick_id := NONE
 var _axis := Vector2.ZERO
 var _knob := Vector2.ZERO
@@ -75,6 +81,8 @@ func _ready() -> void:
  _textures["thumb"] = _gradient(["#418780","#275c5a","#194343","#0c262c"],[0.0,0.41,0.78,1.0],true)
  for i in 4:
   _textures[i] = _gradient([TINTS[i].lightened(0.13),TINTS[i],DARKS[i],DARKS[i].darkened(0.30)],[0.0,0.30,0.84,1.0])
+ Input.joy_connection_changed.connect(func(_device,connected):
+  if not connected:clear_input())
  resized.connect(_layout)
  visibility_changed.connect(_check_visible)
  _layout()
@@ -95,6 +103,21 @@ func _gradient(palette:Array,stops:Array,radial:bool=false) -> GradientTexture2D
  return tex
 
 func _layout() -> void:
+ _wide=size.x>size.y*3.0
+ if _wide:
+  _s=maxf(.001,minf(size.x/1020.0,size.y/170.0))
+  var width=size.x/_s
+  _height=size.y/_s
+  _origin=Vector2(0,(_height-170.0)*.5*_s)
+  _hud_x=(width-540.0)*.5
+  _base=Vector2(_hud_x*.50,85)
+  _pad_r=68.0
+  _button_r=38.0
+  var left=_hud_x+540.0+(width-_hud_x-540.0)*.28
+  var right=_hud_x+540.0+(width-_hud_x-540.0)*.75
+  for i in 4:_centres[i]=Vector2(left if i%2==0 else right,43.0 if i<2 else 127.0)
+  queue_redraw();return
+ _hud_x=0.0
  _s = maxf(0.001,minf(size.x/NOMINAL_WIDTH,size.y/320.0))
  _height = size.y/_s
  _origin = Vector2((size.x - NOMINAL_WIDTH*_s)*0.5,0)
@@ -126,6 +149,7 @@ func _check_visible() -> void:
 func clear_input() -> void:
  _fingers.clear()
  _keys.clear()
+ _joy_keys.clear();_joy_axis=Vector2.ZERO
  _stick_id = NONE
  _axis = Vector2.ZERO
  _knob = Vector2.ZERO
@@ -153,10 +177,12 @@ func _key_held(key:int) -> bool:
 func _compute() -> void:
  var x := int(_key_held(KEY_RIGHT) or _key_held(KEY_D))-int(_key_held(KEY_LEFT) or _key_held(KEY_A) or _key_held(KEY_Q))
  var y := int(_key_held(KEY_DOWN) or _key_held(KEY_S))-int(_key_held(KEY_UP) or _key_held(KEY_W) or _key_held(KEY_Z))
- stick = _axis if _stick_id!=NONE else Vector2(x,y).limit_length(1.0)
+ x+=int(_joy_keys.has(JOY_BUTTON_DPAD_RIGHT))-int(_joy_keys.has(JOY_BUTTON_DPAD_LEFT))
+ y+=int(_joy_keys.has(JOY_BUTTON_DPAD_DOWN))-int(_joy_keys.has(JOY_BUTTON_DPAD_UP))
+ stick = _axis if _stick_id!=NONE else (Vector2(x,y)+_joy_axis).limit_length(1.0)
  var held := _fingers.values()
- for i in 4:_pressed[i] = held.has(i) or _key_held(ACT_KEYS[i])
- braking = _pressed[1]
+ for i in 4:_pressed[i] = held.has(i) or _key_held(ACT_KEYS[i]) or _joy_keys.has([JOY_BUTTON_A,JOY_BUTTON_B,JOY_BUTTON_X,JOY_BUTTON_Y][i])
+ braking = _pressed[1] or ((_keys.has(KEY_DOWN) or _joy_keys.has(JOY_BUTTON_DPAD_DOWN)) and not _data.get("foot",false))
  queue_redraw()
 
 func _trigger(i:int) -> void:
@@ -170,6 +196,12 @@ func _trigger(i:int) -> void:
 func _handle_key(event:InputEventKey) -> bool:
  var k := int(event.keycode)
  if k==0:k=int(event.physical_keycode)
+ if k in [KEY_ENTER,KEY_KP_ENTER]:
+  if event.pressed and not event.echo:context_requested.emit()
+  return true
+ if k==KEY_TAB:
+  if event.pressed and not event.echo:exit_requested.emit()
+  return true
  var action := ACT_KEYS.find(k)
  if action<0 and not ARROWS.has(k):return false
  if event.echo:return true
@@ -178,8 +210,37 @@ func _handle_key(event:InputEventKey) -> bool:
  else:_keys.erase(k)
  _compute()
  if action>=0 and newly_pressed:_trigger(action)
+ if newly_pressed and not _data.get("foot",false) and k==KEY_UP:_trigger(0)
+ if newly_pressed and not _data.get("foot",false) and k==KEY_DOWN:_trigger(1)
  if newly_pressed and k in [KEY_LEFT,KEY_A,KEY_Q,KEY_RIGHT,KEY_D] and _data.get("junction",false):
   track_requested.emit(1 if k in [KEY_LEFT,KEY_A,KEY_Q] else -1)
+ return true
+
+func _handle_joy(event:InputEventJoypadButton)->bool:
+ var idx=int(event.button_index)
+ var supported=[JOY_BUTTON_A,JOY_BUTTON_B,JOY_BUTTON_X,JOY_BUTTON_Y,JOY_BUTTON_DPAD_LEFT,JOY_BUTTON_DPAD_RIGHT,JOY_BUTTON_DPAD_UP,JOY_BUTTON_DPAD_DOWN,JOY_BUTTON_LEFT_STICK]
+ if idx not in supported:return false
+ var fresh=event.pressed and not _joy_keys.has(idx)
+ if event.pressed:_joy_keys[idx]=true
+ else:_joy_keys.erase(idx)
+ _compute()
+ if fresh:
+  var action=[JOY_BUTTON_A,JOY_BUTTON_B,JOY_BUTTON_X,JOY_BUTTON_Y].find(idx)
+  if action>=0:_trigger(action)
+  if idx==JOY_BUTTON_LEFT_STICK:exit_requested.emit()
+  if idx in [JOY_BUTTON_DPAD_LEFT,JOY_BUTTON_DPAD_RIGHT] and _data.get("junction",false):track_requested.emit(1 if idx==JOY_BUTTON_DPAD_LEFT else -1)
+  if not _data.get("foot",false) and idx==JOY_BUTTON_DPAD_UP:_trigger(0)
+  if not _data.get("foot",false) and idx==JOY_BUTTON_DPAD_DOWN:_trigger(1)
+ return true
+
+func _joy_motion(event:InputEventJoypadMotion)->bool:
+ if event.axis not in [JOY_AXIS_LEFT_X,JOY_AXIS_LEFT_Y]:return false
+ var old=_joy_axis.x
+ var val=0.0 if absf(event.axis_value)<.2 else event.axis_value
+ if event.axis==JOY_AXIS_LEFT_X:_joy_axis.x=val
+ else:_joy_axis.y=val
+ _compute()
+ if _data.get("junction",false) and absf(_joy_axis.x)>=.38 and (absf(old)<.38 or old*_joy_axis.x<0):track_requested.emit(1 if _joy_axis.x<0 else -1)
  return true
 
 func _move_stick(p:Vector2) -> void:
@@ -194,9 +255,10 @@ func _move_stick(p:Vector2) -> void:
 
 func _touch_down(id:int, p:Vector2) -> bool:
  if _fingers.has(id):return true
- if _data.get("junction",false) and (LEFT_AREA.has_point(p) or RIGHT_AREA.has_point(p)):
+ var hp=p-Vector2(_hud_x,0)
+ if _data.get("junction",false) and (LEFT_AREA.has_point(hp) or RIGHT_AREA.has_point(hp)):
   _fingers[id]=SWITCH_TOUCH
-  track_requested.emit(1 if LEFT_AREA.has_point(p) else -1)
+  track_requested.emit(1 if LEFT_AREA.has_point(hp) else -1)
   return true
  if _stick_id==NONE and p.distance_to(_base)<=_pad_r*1.14:
   _stick_id=id
@@ -245,6 +307,8 @@ func _input(event:InputEvent) -> void:
    used=true
    _move_stick(_pointer_pos(event.position))
  elif event is InputEventKey:used=_handle_key(event)
+ elif event is InputEventJoypadButton:used=_handle_joy(event)
+ elif event is InputEventJoypadMotion:used=_joy_motion(event)
  if used:get_viewport().set_input_as_handled()
 
 func _process(dt:float) -> void:
@@ -505,7 +569,9 @@ func _draw() -> void:
  draw_texture_rect(_textures["body"],Rect2(Vector2.ZERO,size),false)
  draw_line(Vector2.ZERO,Vector2(size.x,0),GOLD,3.0)
  draw_set_transform(_origin,0,Vector2.ONE*_s)
+ if _wide:draw_set_transform(_origin+Vector2(_hud_x*_s,0),0,Vector2.ONE*_s)
  _status()
+ draw_set_transform(_origin,0,Vector2.ONE*_s)
  _compass()
  for i in 4:_button(i)
  draw_set_transform(Vector2.ZERO)

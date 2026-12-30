@@ -2,7 +2,12 @@ extends Control
 const WorldScript=preload("res://game/World.gd")
 const Chapters=preload("res://game/Chapters.gd")
 const Saves=preload("res://game/SaveStore.gd")
-const VERSION="0.6.3"
+const VERSION="0.7.0"
+const PLAY_STORE=true
+var tv_mode=false
+var home_logo:TextureRect
+var home_panel:PanelContainer
+var wide_mode=false
 const Junction=preload("res://game/Junction.gd")
 var route_seed=0
 var legacy_junction=false
@@ -205,6 +210,12 @@ func show_diagnostic()->void:
 
 func _ready()->void:
  qa_mode=OS.get_cmdline_user_args().has("--test")
+ tv_mode=OS.get_cmdline_user_args().has("--test-tv")
+ if OS.has_feature("android"):
+  if Engine.has_singleton("JavaClassWrapper") and Engine.has_singleton("AndroidRuntime"):
+   var activity=Engine.get_singleton("AndroidRuntime").getActivity()
+   if activity!=null:tv_mode=bool(activity.getPackageManager().hasSystemFeature("android.software.leanback"))
+  DisplayServer.screen_set_orientation(DisplayServer.SCREEN_LANDSCAPE if tv_mode else DisplayServer.SCREEN_SENSOR)
  safe_mobile=OS.has_feature("android") or OS.get_cmdline_user_args().has("--android-safe-test")
  get_window().content_scale_aspect=Window.CONTENT_SCALE_ASPECT_EXPAND
  get_tree().quit_on_go_back=false
@@ -223,7 +234,7 @@ func _ready()->void:
  if safe_mobile:_diag_begin()
  update_req=HTTPRequest.new();add_child(update_req);update_req.timeout=12.0
  update_req.request_completed.connect(_update_result)
- if settings.auto_update and not qa_mode:call_deferred("check_update")
+ if not PLAY_STORE and settings.auto_update and not qa_mode:call_deferred("check_update")
 # Use only the stream's built-in loop. No PCM endpoints or finished/replay callbacks.
 func _audio_clip(cue:String,repeating:bool)->AudioStreamOggVorbis:
  var path="res://game/audio/"+cue+".ogg"
@@ -258,6 +269,8 @@ func make_theme()->Theme:
  for state in ["normal","hover","pressed","disabled","focus"]:
   var s=StyleBoxFlat.new();s.bg_color=Color("#24494e") if state=="normal" else Color("#385f60") if state in ["hover","focus"] else Color("#143234")
   s.border_color=GOLD if state!="disabled" else Color("#5d665e");s.set_border_width_all(1);s.set_corner_radius_all(9);s.content_margin_left=8;s.content_margin_right=8;s.content_margin_top=7;s.content_margin_bottom=7
+  if state=="focus":
+   s.bg_color=Color(0,0,0,0);s.border_color=Color("#fff0b0");s.set_border_width_all(3);s.draw_center=false
   t.set_stylebox(state,"Button",s)
  t.set_color("font_color","CheckButton",CREAM);t.set_color("font_color","CheckBox",CREAM)
  return t
@@ -268,7 +281,7 @@ func style(fill:Color=INK,border:Color=GOLD,radius:int=12)->StyleBoxFlat:
  s.content_margin_left=12;s.content_margin_right=12;s.content_margin_top=10;s.content_margin_bottom=10
  return s
 func button(text:String,action:Callable=Callable(),height:int=48,primary:bool=false)->Button:
- var b=Button.new();b.text=text;b.custom_minimum_size=Vector2(0,height);b.size_flags_horizontal=Control.SIZE_EXPAND_FILL;b.focus_mode=Control.FOCUS_NONE
+ var b=Button.new();b.text=text;b.custom_minimum_size=Vector2(0,height);b.size_flags_horizontal=Control.SIZE_EXPAND_FILL;b.focus_mode=Control.FOCUS_ALL
  if primary:
   b.add_theme_stylebox_override("normal",style(Color("#d8b27b"),GOLD,10));b.add_theme_stylebox_override("pressed",style(Color("#bf8b50"),GOLD,10))
   b.add_theme_color_override("font_color",INK);b.add_theme_color_override("font_pressed_color",INK)
@@ -284,9 +297,9 @@ func full_texture(parent:Control,tex:Texture2D)->TextureRect:
 func make_home()->void:
  home=Control.new();stack.add_child(home);home.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
  full_texture(home,ART)
- var logo=TextureRect.new();logo.texture=LOGO;logo.expand_mode=TextureRect.EXPAND_IGNORE_SIZE;logo.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED;home.add_child(logo)
+ var logo=TextureRect.new();home_logo=logo;logo.texture=LOGO;logo.expand_mode=TextureRect.EXPAND_IGNORE_SIZE;logo.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED;home.add_child(logo)
  logo.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE);logo.offset_left=10;logo.offset_right=-10;logo.offset_top=0;logo.offset_bottom=286
- var panel=PanelContainer.new();home.add_child(panel);panel.anchor_left=0.05;panel.anchor_right=0.95;panel.anchor_top=0.684;panel.anchor_bottom=0.96
+ var panel=PanelContainer.new();home_panel=panel;home.add_child(panel);panel.anchor_left=0.05;panel.anchor_right=0.95;panel.anchor_top=0.684;panel.anchor_bottom=0.96
  panel.add_theme_stylebox_override("panel",style(Color("#0c2930"),GOLD,18))
  var col=vbox(panel,9)
  col.add_child(label("MENU PRINCIPAL",13,GOLD,HORIZONTAL_ALIGNMENT_CENTER))
@@ -297,6 +310,8 @@ func make_home()->void:
  home_update=button("Nouvelle version disponible",download_update,42,true);home.add_child(home_update)
  home_update.anchor_left=.09;home_update.anchor_right=.91;home_update.anchor_top=.625;home_update.anchor_bottom=.625
  home_update.hide()
+ stack.resized.connect(_layout_home)
+ _layout_home()
 func make_game()->void:
  game_view=SubViewportContainer.new();stack.add_child(game_view);game_view.anchor_right=1;game_view.anchor_bottom=GAME_FRACTION;game_view.stretch=false;game_view.mouse_filter=Control.MOUSE_FILTER_IGNORE
  sub=SubViewport.new();sub.name="Monde3D";sub.size=Vector2i(480,530) if safe_mobile else Vector2i(810,850);sub.render_target_update_mode=SubViewport.UPDATE_WHEN_VISIBLE;sub.own_world_3d=true;game_view.add_child(sub)
@@ -310,6 +325,8 @@ func make_game()->void:
  dash=Cockpit.new();dash.low_overhead=safe_mobile;stack.add_child(dash)
  dash.anchor_top=GAME_FRACTION;dash.anchor_right=1;dash.anchor_bottom=1
  dash.track_requested.connect(choose_track)
+ dash.context_requested.connect(_context_action)
+ dash.exit_requested.connect(toggle_foot)
  dash.jump_requested.connect(do_jump);dash.attack_requested.connect(attack);dash.interact_requested.connect(interact);dash.brake_requested.connect(brake_tap)
  alert_panel=PanelContainer.new();stack.add_child(alert_panel)
  alert_panel.anchor_left=0.07;alert_panel.anchor_right=0.93;alert_panel.anchor_top=0.048;alert_panel.anchor_bottom=0.048
@@ -342,11 +359,29 @@ func _commit_render_size()->void:
  if safe_mobile and not cinematic and phase=="drive":logical=Vector2(game_view.size.x,maxf(2.0,stack.size.y*play_fraction))
  var target=render_target_for(logical,float(get_window().size.x))
  if sub.size!=target:sub.size=target
+func _layout_home()->void:
+ if not is_instance_valid(home_panel) or stack.size.x<10:return
+ var wide=stack.size.x>stack.size.y*1.1
+ if wide:
+  home_logo.anchor_left=.03;home_logo.anchor_right=.53;home_logo.anchor_top=.06;home_logo.anchor_bottom=.49
+  home_logo.offset_left=0;home_logo.offset_right=0;home_logo.offset_top=0;home_logo.offset_bottom=0
+  home_panel.anchor_left=.55;home_panel.anchor_right=.95;home_panel.anchor_top=.20;home_panel.anchor_bottom=.80
+ else:
+  home_logo.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE);home_logo.offset_left=10;home_logo.offset_right=-10;home_logo.offset_top=0;home_logo.offset_bottom=286
+  home_panel.anchor_left=.05;home_panel.anchor_right=.95;home_panel.anchor_top=.684;home_panel.anchor_bottom=.96
+
+func _focus_first(container:Node)->void:
+ if not is_instance_valid(container) or not container.is_inside_tree():return
+ for btn in container.find_children("*","Control",true,false):
+  if btn.is_visible_in_tree() and btn.focus_mode==Control.FOCUS_ALL and (not btn is BaseButton or not btn.disabled):
+   btn.grab_focus();return
+
 func _layout_game()->void:
  if not is_instance_valid(game_view) or not is_instance_valid(dash) or stack.size.x<10:return
  # Tall smartphone screens retain 72% of the height for the scene.
  # The compact controls need slightly more space on shorter displays.
- play_fraction=GAME_FRACTION if stack.size.y/stack.size.x>=2.0 else .68
+ wide_mode=stack.size.x>stack.size.y*1.1
+ play_fraction=.78 if wide_mode else (GAME_FRACTION if stack.size.y/stack.size.x>=2.0 else .68)
  dash.anchor_top=play_fraction
  if not cinematic and phase=="drive":game_view.anchor_bottom=play_fraction
  _resize_3d()
@@ -360,15 +395,19 @@ func open_modal(title:String)->VBoxContainer:
  if running:_diag("pause:"+title)
  if running and is_instance_valid(world):world.process_mode=Node.PROCESS_MODE_DISABLED
  var panel=PanelContainer.new();overlay.add_child(panel);panel.anchor_left=0.055;panel.anchor_right=0.945;panel.anchor_top=0.09;panel.anchor_bottom=0.91;panel.add_theme_stylebox_override("panel",style(INK,GOLD,18))
+ if wide_mode:panel.anchor_left=.24;panel.anchor_right=.76;panel.anchor_top=.07;panel.anchor_bottom=.93
  var body=vbox(panel,8)
  var head=hbox(body);var t=label(title,23);t.size_flags_horizontal=Control.SIZE_EXPAND_FILL;head.add_child(t);var b=button("×",close_modal,45);b.custom_minimum_size.x=48;b.size_flags_horizontal=Control.SIZE_SHRINK_END;head.add_child(b);b.name="Close"
- var scroll=ScrollContainer.new();body.add_child(scroll);scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL;scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+ var scroll=ScrollContainer.new();body.add_child(scroll);scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL;scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED;scroll.follow_focus=true
  modal=VBoxContainer.new();modal.size_flags_horizontal=Control.SIZE_EXPAND_FILL;modal.add_theme_constant_override("separation",9);scroll.add_child(modal)
+ call_deferred("_focus_first",modal)
  return modal
 func close_modal()->void:
  if lock_modal:return
  if running and is_instance_valid(world):world.process_mode=Node.PROCESS_MODE_INHERIT
  overlay.hide();paused=false;dash.set_input_enabled(can_drive())
+ if not running:call_deferred("_focus_first",home)
+ elif get_viewport().gui_get_focus_owner()!=null:get_viewport().gui_release_focus()
  if running:sub.render_target_update_mode=SubViewport.UPDATE_WHEN_VISIBLE;_diag("resume")
 func _dispose_world()->void:
  film.stop()
@@ -402,6 +441,7 @@ func show_home()->void:
   cbtn.text=("BILAN   ·   CHAPITRE %02d" % (data.chapter+1)) if data.phase=="pending" else "CONTINUER   ·   CH. %02d   /   ÉTAPE %d" % [data.chapter+1,data.sector+1]
  _dispose_world()
  _dispose_council()
+ call_deferred("_focus_first",home)
 
 func continue_game()->void:
  var s=Saves.latest()
@@ -505,11 +545,16 @@ func show_settings()->void:
   row=hbox(m);l=label(pair[0]);l.custom_minimum_size.x=145;row.add_child(l);var sl=HSlider.new();sl.max_value=100;sl.value=float(settings[pair[1]]);sl.size_flags_horizontal=Control.SIZE_EXPAND_FILL;row.add_child(sl);sl.value_changed.connect(func(v):settings[pair[1]]=v;store_settings())
  if safe_mobile:m.add_child(button("Diagnostic stabilité",show_diagnostic,49))
  m.add_child(label("MISES À JOUR",13,GOLD));m.add_child(label("Version actuelle : "+VERSION,14))
+ if PLAY_STORE:
+  m.add_child(label("Les mises à jour sont gérées exclusivement par Google Play.",14,MUTED))
+  m.add_child(label("Manette : A sauter, B freiner, X attaquer, Y agir, Start pause. Télécommande : gauche/droite choisir, haut saut, bas frein, OK action.",13,MUTED))
+  return
  var au=CheckButton.new();au.text="Vérification automatique";au.button_pressed=bool(settings.auto_update);m.add_child(au);au.toggled.connect(func(on):settings.auto_update=on;store_settings())
  update_status=label("Canal GitHub Releases · "+("Vérification en cours…" if update_check_busy else "Vérifiez les mises à jour."),13,MUTED);m.add_child(update_status);m.add_child(button("Vérifier les mises à jour",check_update,49))
  update_button=button("Télécharger la mise à jour",download_update,49);update_button.visible=not latest_url.is_empty();m.add_child(update_button)
  m.add_child(label("L'installation Android reste soumise à votre confirmation. Aucun jeton requis.",11,MUTED))
 func download_update()->void:
+ if PLAY_STORE:return
  if latest_url.begins_with("https://github.com/Chasmet/Wagora-/releases/download/"):OS.shell_open(latest_url)
 func newer(a:String,b:String)->bool:
  var x=a.trim_prefix("v").split(".");var y=b.trim_prefix("v").split(".")
@@ -518,6 +563,7 @@ func newer(a:String,b:String)->bool:
   if xi!=yi:return xi>yi
  return false
 func check_update()->void:
+ if PLAY_STORE:return
  if update_check_busy:return
  update_check_busy=true
  if is_instance_valid(update_status):update_status.text="Vérification en cours…"
@@ -526,6 +572,7 @@ func check_update()->void:
   update_check_busy=false
   if is_instance_valid(update_status):update_status.text="Connexion indisponible."
 func _update_result(result:int,code:int,_headers:PackedStringArray,body:PackedByteArray)->void:
+ if PLAY_STORE:return
  update_check_busy=false
  latest_url=""
  var msg="Impossible de joindre le canal de mise à jour."
@@ -572,7 +619,7 @@ func show_map()->void:
    for j in Route.SECTORS:m.add_child(label("       %s   %s"%["✓" if j<sector else "›" if j==sector else "·",Story.NAMES[i][j]],15,CREAM if j==sector else MUTED))
 func guide()->void:
  var m=open_modal("Piloter Sillage")
- for pair in [["Combat","Maintiens Attaquer pour tirer. Saute quand l’anneau rouge approche. Nim t’aide tout seul."],["Coffres","Un coffre change ton arme. Tu gardes la dernière pour le duel. Améliore sa puissance dans la boutique."],["Caméra","Glisse sur le paysage pour tourner. Touche brièvement pour la pause. Sortir permet de marcher à 6 m autour du wagon."],["Avancer","À chaque aiguillage, touche Gauche pour réparer ou Droite pour gagner des pièces. Tu peux aussi pousser le joystick. Sans choix, le wagon t’attend."],["Accélérateurs","Traverse les chevrons bleus pour gagner de la vitesse pendant 4 secondes au maximum, hors améliorations. Freiner ou approcher un obstacle met fin à l’accélération."],["Voie dorée","Saute au-dessus de la barre dorée pour gagner 18 pièces supplémentaires."],["Atelier","Dans la pause, améliore le blindage, la durée de l’accélération et la régénération de Nim avec tes pièces."],["Sauter","Appuie à quelques mètres des bandes jaunes. À grande vitesse, saute à 6 mètres."],["Freiner","Appuie sur Freiner avant un portique orange : Sillage ralentit et le franchit seul."],["Attaquer","Dès que Nim repère un ennemi, utilise ton arme."],["Agir","Une seule pression ouvre un signal. Les secteurs s’enchaînent automatiquement."],["Faire une pause","Touche le décor pour ouvrir la carte, le sac ou les réglages."]]:
+ for pair in [["Combat","Maintiens Attaquer pour tirer. Saute quand l’anneau rouge approche. Nim t’aide tout seul."],["Coffres","Un coffre change ton arme. Tu gardes la dernière pour le duel. Améliore sa puissance dans la boutique."],["Caméra","Glisse sur le paysage pour tourner. Touche brièvement pour la pause. Sortir permet de marcher à 6 m autour du wagon."],["Avancer","À chaque aiguillage, choisis Gauche ou Droite : les récompenses varient. Le joystick, la manette et la télécommande fonctionnent également."],["Accélérateurs","Traverse les chevrons bleus pour gagner de la vitesse pendant 4 secondes au maximum, hors améliorations. Freiner ou approcher un obstacle met fin à l’accélération."],["Voie dorée","Saute au-dessus de la barre dorée pour gagner le trésor affiché ; certains cadeaux se collectent sans saut."],["Atelier","Dans la pause, améliore le blindage, la durée de l’accélération et la régénération de Nim avec tes pièces."],["Sauter","Appuie à quelques mètres des bandes jaunes. À grande vitesse, saute à 6 mètres."],["Freiner","Appuie sur Freiner avant un portique orange : Sillage ralentit et le franchit seul."],["Attaquer","Dès que Nim repère un ennemi, utilise ton arme."],["Agir","Une seule pression ouvre un signal. Les secteurs s’enchaînent automatiquement."],["Faire une pause","Touche le décor pour ouvrir la carte, le sac ou les réglages."]]:
   m.add_child(label(pair[0],19,GOLD));m.add_child(label(pair[1],16))
  m.add_child(button("J’ai compris",close_modal,54,true))
 func show_bag()->void:
@@ -785,6 +832,7 @@ func begin_cut(kind:String)->void:
  _resize_3d()
  cut_sound=false;cut_fade.modulate.a=1.0
  cut_skip.text="Terminer" if finale else "Passer"
+ cut_skip.grab_focus()
  var key="%02d_%s"%[ch+1,kind]
  cut_data=Dialogue.SCENES[key]
  match kind:
@@ -1160,7 +1208,7 @@ func refresh_hud()->void:
  distance_to_boss=boss_remaining()
  dash.sync({"junction":switch_open(),"treasure_side":int(world.junction.treasure),"left_reward":Junction.label(world.junction,1,bag),"right_reward":Junction.label(world.junction,-1,bag),"advice":Junction.advice(world.junction,health,bag),"choice":junction_choice,"place":Story.NAMES[ch][sector],"leg_progress":1.0-float(remaining)/maxf(1.0,sector_lengths[sector]),"duel":at_finish() and sector==7,"enemy_hp":float(boss_hp)/duel_max(),"weapon":Gear.NAMES[bag.weapon],"boss_km":distance_to_boss/1000.0,"hp":health,"energy":energy,"speed":speed*3.6,"coins":coins,"chapter":ch+1,"sector":sector+1,"title":Chapters.TITLES[ch],"objective":objective,"hint":hint,"action_ready":actionable,"action_index":action_index,"foot":mode_foot,"cooldown":clampf(pulse/Gear.RATE[bag.weapon],0,1),"boost":boost_time,"progress":clampf(1.0-distance_to_boss/maxf(1.0,chapter_length),0,1)})
 func _process(dt:float)->void:
- if settings.auto_update and not qa_mode:
+ if not PLAY_STORE and settings.auto_update and not qa_mode:
   update_clock+=dt
   if update_clock>=900.0:update_clock=0.0;check_update()
  if not running or cut_background:return
@@ -1234,11 +1282,31 @@ func _process(dt:float)->void:
     fps_low_time=0.0
     quality_scale=minf(target_scale,quality_scale+0.025);_resize_3d()
  refresh_hud()
-func _input(event:InputEvent)->void:
- if not running:return
- if event is InputEventKey and event.keycode==KEY_ESCAPE and event.pressed and not event.echo:
-  back();get_viewport().set_input_as_handled();return
+func _context_action()->void:
  if not can_drive():return
+ if mode_foot:interact();return
+ if switch_open():
+  choose_track(Junction.advice(world.junction,health,bag));return
+ match int(dash._data.get("action_index",2)):
+  0:do_jump()
+  1:brake_tap()
+  3:interact() if bool(dash._data.get("action_ready",false)) else attack()
+  _:attack()
+
+func _input(event:InputEvent)->void:
+ var cancel=event is InputEventKey and event.keycode==KEY_ESCAPE and event.pressed and not event.echo
+ var start=event is InputEventJoypadButton and event.pressed and event.button_index==JOY_BUTTON_START
+ var menu_back=event is InputEventJoypadButton and event.pressed and event.button_index==JOY_BUTTON_B and not can_drive()
+ if cancel or start or menu_back:
+  if running or paused:back()
+  get_viewport().set_input_as_handled();return
+ if not can_drive():return
+ if event is InputEventJoypadMotion and event.axis in [JOY_AXIS_RIGHT_X,JOY_AXIS_RIGHT_Y]:
+  if absf(event.axis_value)>.22:
+   if event.axis==JOY_AXIS_RIGHT_X:orbit=clampf(orbit-event.axis_value*.075,-PI,PI)
+   else:tilt=clampf(tilt+event.axis_value*.055,-.19,.67)
+   get_viewport().set_input_as_handled()
+  return
  orbit_event(event)
 func back()->void:
  if paused:
@@ -1292,6 +1360,7 @@ var music_gain=0.0
 
 func make_controls():
  exit_button=button("Sortir",toggle_foot,48)
+ exit_button.focus_mode=Control.FOCUS_NONE
  game_view.add_child(exit_button)
  exit_button.anchor_left=.74;exit_button.anchor_right=.97
  exit_button.anchor_top=1;exit_button.anchor_bottom=1
