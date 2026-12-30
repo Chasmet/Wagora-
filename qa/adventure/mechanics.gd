@@ -84,8 +84,11 @@ func go():
  verify(g.health==100,"Gold collision on successful jump")
  g.save_game();g.show_home();g.continue_game()
  verify(g.world.adventure.gold_done and g.coins==old_coins+30,"Duplicated treasure")
- # Green route remains safe by default with a meaningful repair.
+ # Green route needs an explicit choice.
  setup(0,1,branch-4,{"health":50.0})
+ tick(90)
+ verify(g.d<branch and g.speed==0 and g.junction_choice==0 and g.health==50,"Forced choice")
+ g.dash.stick=Vector2.LEFT
  tick(90)
  verify(g.junction_choice==1 and g.health==78 and g.world.adventure.gold_done,"Safe route")
  # Check jump and collision at the adjusted location.

@@ -12,9 +12,6 @@ var rail_gaps:Dictionary={}
 var loop=preload("res://game/Loop.gd").new()
 var biome
 var sector=0
-var rail_nodes=[]
-var rail_batches:Array[Dictionary]=[]
-var rail_templates:Dictionary={}
 var mile_index:PackedInt32Array=[]
 var next_cull=-100.0
 var next_boss_move=""
@@ -49,6 +46,7 @@ var warp_ring:Node3D
 var fork:Node3D
 var fork_signs=[]
 var intent=0
+var lane_lights:Dictionary={}
 var fauna
 const HERO="res://assets/glb/characters/WAGORA-Kovi-animated.glb"
 const WAGON="res://assets/glb/wagons/WAGORA-Sillage-animated.glb"
@@ -169,12 +167,13 @@ func loop_clearance(d:float)->bool:
 func build_rails()->void:
  segments=Route.layout(chapter,sector)
  total=float(segments[-1].start)+float(segments[-1].length)
+ branch_start=Route.fork_at(chapter,sector,total)
  loop.prepare(segments,total,chapter,sector)
  # Une rupture de rail utilise son événement de saut, sans double obstacle.
  for event in Route.events(chapter,sector,total):
   if rail_gaps.size()>=1:break
   if event.kind!="jump" or chapter not in [0,2,4,5,8] or (chapter==0 and sector==0):continue
-  if absf(event.d-total*.43)<38 or loop_clearance(event.d):continue
+  if absf(event.d-branch_start)<38 or loop_clearance(event.d):continue
   for i in range(1,segments.size()-1):
    var seg:Dictionary=segments[i]
    if seg.curve!=0:continue
@@ -183,87 +182,99 @@ func build_rails()->void:
  mile_index.resize(ceili(total)+2)
  for i in segments.size():
   var seg=segments[i]
-  var origin:Vector3=seg.p
-  var angle:float=seg.angle
-  var slope:float=seg.slope
   for k in range(ceili(seg.start),ceili(seg.start+seg.length)):mile_index[k]=i
-  if loop.index>=0 and absi(i-loop.index)<=1:
-   rail_nodes.append(null)
-   continue
-  if rail_gaps.has(i):
-   rail_nodes.append(_broken_track(seg,rail_gaps[i]));continue
-  var kind="Rail-Courbe" if seg.curve!=0 else "Rail-Rampe" if slope!=0 else "Rail-Droit"
-  # Static rail pieces share meshes. Batch by track interval, kind and
-  # orientation. Mirrored curves stay independent because negative-scale
-  # instances have different winding on GLES3.
-  if safe_mobile and seg.curve!=-1:
-   var mesh=_rail_mesh(kind)
-   if mesh:
-    var rail_pos:Vector3=origin
-    var yaw:float=angle
-    if slope<0:
-     yaw+=PI;rail_pos+=Vector3(0,slope,8).rotated(Vector3.UP,angle)
-    var bucket:int=i/12
-    var k=kind+"_"+str(bucket)
-    if not rail_templates.has(k):
-     rail_templates[k]={"mesh":mesh,"transforms":[],"start":float(seg.start),"end":float(seg.start)+float(seg.length)}
-    var rec:Dictionary=rail_templates[k]
-    rec.transforms.append(Transform3D(Basis(Vector3.UP,yaw),rail_pos))
-    rec.end=float(seg.start)+float(seg.length)
-    rail_nodes.append(null)
-    continue
-  var rail=spawn_asset(Chapters.world_path(chapter,kind),scenery,origin,angle)
-  if rail:
-   if seg.curve==-1:rail.scale.x=-1
-   if slope<0:
-    rail.rotation.y=angle+PI
-    rail.position=origin+Vector3(0,slope,8).rotated(Vector3.UP,angle)
-  # Preserve indices even if an asset is missing.
-  rail_nodes.append(rail)
- if safe_mobile:_commit_rail_batches()
+ _grade_mesh()
  loop.build(self)
- branch_start=total*0.43
- # Native rail mesh creates a bypass at the junction. The route reconnects smoothly.
- branch_mesh=Node3D.new();scenery.add_child(branch_mesh)
- var rail_mat=material(Color("#bead86"),0.32,0.65)
- var timber=material(Color("#6c4d34"))
- # Bypass contains 96 rail beams and 48 sleepers. Draw in two
- # instanced batches instead of constructing 144 independent meshes.
- var bypass_rails:Array[Transform3D]=[]
- var bypass_ties:Array[Transform3D]=[]
- for branch_side in [1,-1]:
-  for i in range(24):
-   var d=branch_start+float(i)
-   var a=position_at(d)+right_at(d)*bypass(d,branch_side)
-   var b=position_at(d+1.0)+right_at(d+1.0)*bypass(d+1.0,branch_side)
-   var heading=(b-a).normalized()
-   for side in [-0.62,0.62]:
-    var off=Vector3(heading.z,0,-heading.x)*side
-    var u=a+off+Vector3.UP*0.08
-    var v=b+off+Vector3.UP*0.08
-    if u.distance_squared_to(v)<=0.000001:continue
-    var orient=Basis.looking_at(v-u,Vector3.UP)
-    bypass_rails.append(Transform3D(orient.scaled_local(Vector3(.08,.08,u.distance_to(v))),(u+v)*.5))
-   var tie_basis=Basis(Vector3.UP,atan2(heading.x,heading.z))
-   bypass_ties.append(Transform3D(tie_basis.scaled_local(Vector3(1.9,.12,.26)),a-Vector3.UP*.12))
+ _build_switch()
+
+# Rails et traverses suivent la même courbe que les roues, y compris au
+# sommet. Les deux longerons rejoignent exactement l'écartement de l'aiguille.
+func track_frame(d:float)->Basis:
+ var lateral=right_at(d)
+ var tangent=(position_at(d+.12)-position_at(d-.12)).normalized()
+ var up=tangent.cross(lateral).normalized()
+ return Basis(lateral,up,lateral.cross(up))
+
+func _grade_mesh()->void:
+ var steel:Array[Transform3D]=[]
+ var ties:Array[Transform3D]=[]
+ var edging:Array[Transform3D]=[]
+ var lamps:Array[Transform3D]=[]
+ var timber=Chapters.GROUND[chapter].lerp(Color("#955732"),.77)
+ var base=BoxMesh.new();base.size=Vector3.ONE
+ for i in segments.size():
+  var seg=segments[i]
+  if seg.start>=branch_start-.001 and seg.start<branch_start+Route.FORK_LENGTH-.001:continue
+  if loop.index>=0 and absi(i-loop.index)<=1:continue
+  var gap=float(rail_gaps.get(i,-10))
+  var parts=ceili((loop.measured(seg.start+seg.length)-loop.measured(seg.start))/.52)
+  for j in parts:
+   var a:float=seg.start+seg.length*j/parts
+   var b:float=seg.start+seg.length*(j+1)/parts
+   var d=(a+b)*.5
+   if absf(d-gap)<1.07:continue
+   var v=position_at(a);var w=position_at(b)
+   var frame=track_frame(d)
+   var center=(v+w)*.5
+   var front=(w-v).normalized()
+   var high=absf(front.y)>.27
+   for side in [-1,1]:
+    var x:float=.55*side
+    var u=v+right_at(a)*x;var end=w+right_at(b)*x
+    var dir=(end-u).normalized()
+    var rail_basis=Basis(frame.x,dir.cross(frame.x).normalized(),dir)
+    var pos=(u+end)*.5+frame.y*.06
+    steel.append(Transform3D(rail_basis.scaled_local(Vector3(.19,.2,u.distance_to(end)+.035)),pos))
+    if high and j%2==0:
+     edging.append(Transform3D(frame.scaled_local(Vector3(.09,.08,.28)),center+frame.x*side*.88+frame.y*.02))
+    if absf(d-gap)<1.65:
+     lamps.append(Transform3D(frame.scaled_local(Vector3(.23,.17,.22)),pos+frame.y*.12))
+   ties.append(Transform3D(frame.scaled_local(Vector3(1.95,.22,.28)),center-frame.y*.13))
+ multimesh(base,material(Color("#adb6b5"),.34,.62),steel,false)
+ multimesh(base,material(timber,.75),ties,false)
+ if not edging.is_empty():multimesh(base,material(Chapters.SKIES[chapter].lightened(.28),.3,.15,.85),edging,false)
+ if not lamps.is_empty():multimesh(base,material(Color("#ff9936"),.4,.15,1.3),lamps,false)
+
+func _build_switch()->void:
+ branch_mesh=Node3D.new();branch_mesh.name="Aiguillage";scenery.add_child(branch_mesh)
  var cube=BoxMesh.new();cube.size=Vector3.ONE
- _branch_batch(cube,rail_mat,bypass_rails)
- _branch_batch(cube,timber,bypass_ties)
-func _broken_track(seg:Dictionary,gap:float)->Node3D:
- var a=Node3D.new();scenery.add_child(a);a.position=seg.p;a.rotation=Vector3(-atan2(seg.slope,8.0),seg.angle,0);a.scale.z=sqrt(1.0+pow(seg.slope/8.0,2.0))
- var t:float=gap-float(seg.start)
- var mat=material(Color("#92aabd"),.4,.62)
- var wood=material(Color("#80603e"),.83)
- var orange=material(Color("#ffb75f"),.45,.1,1.1)
- for interval in [Vector2(0,t-1.10),Vector2(t+1.10,8.0)]:
-  var length:float=interval.y-interval.x
-  for side in [-.63,.63]:
-   var beam_node=box_mesh(Vector3(.11,.15,length),mat);a.add_child(beam_node);beam_node.position=Vector3(side,.11,(interval.x+interval.y)*.5)
-   var end_light=box_mesh(Vector3(.22,.15,.22),orange);a.add_child(end_light);end_light.position=Vector3(side,.19,interval.y-.12 if interval.x==0 else interval.x+.12)
-  for step in ceili(length/.48):
-   var pos:float=interval.x+(step+.5)*length/ceili(length/.48)
-   var tie=box_mesh(Vector3(1.95,.13,.24),wood);a.add_child(tie);tie.position=Vector3(0,-.015,pos)
- return a
+ var rails:Array[Transform3D]=[]
+ var ties:Array[Transform3D]=[]
+ for side in [1,-1]:
+  var lights:Array[Transform3D]=[]
+  var tint=Color("#4deabe") if side==1 else Color("#ffb63e")
+  for i in 48:
+   var d=branch_start+float(i)*.5
+   var a=position_at(d)+right_at(d)*bypass(d,side)
+   var b=position_at(d+.5)+right_at(d+.5)*bypass(d+.5,side)
+   var forward=(b-a).normalized()
+   var lateral=Vector3(forward.z,0,-forward.x)
+   var basis=Basis(lateral,Vector3.UP,forward)
+   var p=(a+b)*.5
+   var length=a.distance_to(b)+.03
+   for x in [-.55,.55]:
+    rails.append(Transform3D(basis.scaled_local(Vector3(.21,.20,length)),p+lateral*x+Vector3.UP*.06))
+   ties.append(Transform3D(basis.scaled_local(Vector3(1.92,.21,.3)),p-Vector3.UP*.13))
+   if i>=3 and i<45:
+    var edge=p+lateral*side*.88
+    lights.append(Transform3D(basis.scaled_local(Vector3(.085,.075,length)),edge+Vector3.UP*.08))
+    if i%4==0:lights.append(Transform3D(basis.scaled_local(Vector3(.2,.13,.24)),edge+Vector3.UP*.12))
+  var mat=material(tint,.32,.18,.65)
+  lane_lights[side]=mat
+  _branch_batch(cube,mat,lights)
+ _branch_batch(cube,material(Color("#a2acae"),.34,.62),rails)
+ _branch_batch(cube,material(Color("#694732")),ties)
+
+func select_track(choice:int)->void:
+ intent=choice
+ for side in lane_lights:
+  var selected=choice==side
+  var mat:StandardMaterial3D=lane_lights[side]
+  mat.emission_energy_multiplier=1.65 if selected else (.65 if choice==0 else .06)
+  if fork_signs.size()==2:
+   var sign_node:Node3D=fork_signs[0 if side==1 else 1]
+   sign_node.visible=choice==0 or selected
+
 func _branch_batch(mesh:Mesh,mat:Material,transforms:Array[Transform3D])->void:
  var mm=MultiMesh.new();mm.transform_format=MultiMesh.TRANSFORM_3D;mm.mesh=mesh
  mm.instance_count=transforms.size()
@@ -271,42 +282,12 @@ func _branch_batch(mesh:Mesh,mat:Material,transforms:Array[Transform3D])->void:
  var node=MultiMeshInstance3D.new();node.multimesh=mm;node.material_override=mat
  if safe_mobile:node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
  branch_mesh.add_child(node)
-func _rail_mesh(kind:String)->Mesh:
- var key="mesh_"+kind
- if rail_templates.has(key):return rail_templates[key]
- var path=Chapters.world_path(chapter,kind)
- if not ResourceLoader.exists(path):return null
- var scene=load(path) as PackedScene
- if not scene:return null
- var temp=scene.instantiate()
- var parts=temp.find_children("*","MeshInstance3D",true,false)
- var mesh:Mesh=null
- if parts.size()==1:
-  var part:MeshInstance3D=parts[0]
-  # The imported rail mesh is identity-oriented at its root.
-  if part.transform.is_equal_approx(Transform3D.IDENTITY):
-   mesh=part.mesh
-   _improve_texture_filter(temp)
- temp.free()
- rail_templates[key]=mesh
- return mesh
-func _commit_rail_batches()->void:
- for k in rail_templates:
-  if k.begins_with("mesh_"):continue
-  var rec:Dictionary=rail_templates[k]
-  var mm=MultiMesh.new()
-  mm.transform_format=MultiMesh.TRANSFORM_3D;mm.mesh=rec.mesh
-  mm.instance_count=rec.transforms.size()
-  for i in mm.instance_count:mm.set_instance_transform(i,rec.transforms[i])
-  var instance=MultiMeshInstance3D.new();instance.multimesh=mm;instance.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-  scenery.add_child(instance)
-  rail_batches.append({"node":instance,"start":rec.start,"end":rec.end,"count":mm.instance_count})
- rail_templates.clear()
-
 func segment_point(s:Dictionary,t:float)->Vector3:
  var c=float(s.curve);var local=Vector3(0,float(s.slope)*t,8*t)
  if c!=0.0:local=Vector3(c*RADIUS*(1.0-cos(ARC*t)),0,RADIUS*sin(ARC*t))
+ local.y=loop.relief.sample(float(s.start)+s.length*t)
  var o:Vector3=s.p
+ o.y=0
  return o+local.rotated(Vector3.UP,float(s.angle))
 func segment_at(d:float)->Dictionary:
  var n=clampf(d,0,total-0.002)
@@ -319,8 +300,15 @@ func heading_at(d:float)->float:
  var s=segment_at(d);return float(s.angle)+float(s.curve)*ARC*clampf((d-float(s.start))/float(s.length),0,1)
 func right_at(d:float)->Vector3:return Vector3.RIGHT.rotated(Vector3.UP,heading_at(d))
 func bypass(d:float,side:int)->float:
- if d<branch_start or d>branch_start+24:return 0.0
- return sin((d-branch_start)/24.0*PI)*(2.65 if side==1 else 4.10)*float(side)
+ if side==0 or d<=branch_start or d>=branch_start+Route.FORK_LENGTH:return 0.0
+ var t=(d-branch_start)/Route.FORK_LENGTH
+ # Selon la vallée le croisement s'ouvre plus tôt ou plus tard. Le
+ # centre et les deux tangentes restent communs au modèle et aux roues.
+ var bend=sin(float(8*chapter+sector)*2.31)*.17*side
+ var wave=sin(t*PI)*(1.+bend*sin(TAU*t))
+ var width=2.8+float((sector+chapter)%3)*.36 if side==1 else 3.94+.16*sin(float(chapter+sector*3))
+ # Raccord tangent, sans à-coup sur l'axe du wagon à chaque extrémité.
+ return wave*wave*width*float(side)
 func ground_y(d:float,x:float)->float:
  if is_instance_valid(biome):return biome.terrain_height(self,d,x)
  return position_at(d).y-0.43
@@ -394,7 +382,7 @@ func spawn_entities()->void:
    items.append({"d":at,"side":side,"node":holder,"value":6 if k==0 else 1,"done":false})
  world_events=Route.events(chapter,sector,total)
  for e in world_events:
-  var mark=Node3D.new();scenery.add_child(mark);mark.position=position_at(e.d);mark.rotation.y=heading_at(e.d);e.node=mark
+  var mark=Node3D.new();scenery.add_child(mark);mark.position=position_at(e.d);mark.basis=track_frame(e.d);e.node=mark
   match e.kind:
    "attack":
     var foe=spawn_asset(Chapters.enemy_path(chapter),mark,Vector3.UP*0.18,PI,Vector3.ONE,"Alert")
@@ -418,14 +406,14 @@ func spawn_entities()->void:
  fork=Node3D.new();scenery.add_child(fork);fork.position=position_at(branch_start+2);fork.rotation.y=heading_at(branch_start+2)
  for sign_dir in [1,-1]:
   var stem=Node3D.new();fork.add_child(stem);stem.position=Vector3(sign_dir*2.2,0,0)
-  beacon(stem,"+" if sign_dir==1 else "◆+",Color("#59f3bf") if sign_dir==1 else Color("#ffca4f"),2.5)
+  beacon(stem,"+28" if sign_dir==1 else "+12",Color("#59f3bf") if sign_dir==1 else Color("#ffca4f"),2.5)
   fork_signs.append(stem)
  arch=Node3D.new();scenery.add_child(arch)
  arch.position=position_at(total-16);arch.rotation.y=heading_at(total-16)
  if sector<7:
   signal_posts(arch,Color("#54fad9"))
   warp_ring=ring(arch,1.99,0.045,Color("#5fffd7"));warp_ring.position.y=1.62
-  beacon(arch,"◆",Color("#64ffcf"),3.65)
+  beacon(arch,"► %d/8"%(sector+2) if sector<6 else "BOSS",Color("#64ffcf") if sector<6 else Color("#ffbb68"),3.65)
  else:
   var bd=total-9.0
   boss=spawn_asset(Chapters.boss_path(chapter),scenery,position_at(bd)+Vector3.UP*0.13,heading_at(bd)+PI,Vector3.ONE,"B%02d_Idle"%(chapter+1))
@@ -475,11 +463,6 @@ func impact(kick:float)->void:
 func cull(d:float)->void:
  if absf(next_cull-d)<3.0:return
  next_cull=d
- for i in rail_nodes.size():
-  if not rail_nodes[i]:continue
-  var distance=float(segments[i].start)-d;rail_nodes[i].visible=distance>=-28 and distance<=158
- for batch in rail_batches:
-  batch.node.visible=float(batch.end)-d>=-28 and float(batch.start)-d<=114
  for ev in world_events:
   var distance=float(ev.d)-d
   var opening=false
@@ -536,7 +519,7 @@ func update_scene(d:float,v:float,dt:float,on_foot:bool,offset:float,jump:float,
    if not returning:t=1-t
    offset2=entry_pos*t
    h=.57*(1-t)+sin(PI*t)*.55
-  var fp=base+Vector3(offset2.x,0,offset2.y).rotated(Vector3.UP,heading)
+  var fp=position_at(d+offset2.y)+right_at(d+offset2.y)*offset2.x
   fp.y=maxf(ground_y(foot_d,foot_side)+.04,position_at(foot_d).y-.05)+jump+h
   foot_model.position=wagon.position+(fp-wagon.position).limit_length(6.0)
   foot_model.rotation.y=lerp_angle(foot_model.rotation.y,heading+walk_yaw,minf(1,dt*11))
@@ -645,17 +628,41 @@ func update_scene(d:float,v:float,dt:float,on_foot:bool,offset:float,jump:float,
   it.node.visible=rel>-0.56 and rel<59.0
   if it.node.visible:it.node.rotation.y=sin(it.d*3+time)*0.28
  var target_yaw=heading_at(vd+1.4)
+ if not on_foot and not inverted and absf(offset)>.001:
+  # Conserver les deux sorties dans le champ et accompagner le virage.
+  target_yaw+=.63*wrapf(wagon.rotation.y-heading_at(d),-PI,PI)
  var direct=Vector3(0,0,1).rotated(Vector3.UP,target_yaw)
- var uphill=clampf((position_at(vd+5).y-position_at(vd-3).y)/8.0,-0.2,0.2)
+ # Le regard passe par-dessus la crête avant le wagon, sans perdre
+ # la voie à l'écran. Dans la pente, placer la caméra dans le repère du rail.
+ var slope=(position_at(vd+3.0).y-position_at(vd-3.0).y)/6.0
+ var plunge=clampf((position_at(vd).y-position_at(vd+10.0).y)/9.0,0.0,1.0)
+ var pitch=atan(slope)
+ var axis=direct*cos(pitch)+Vector3.UP*sin(pitch)
+ var normal=Vector3.UP*cos(pitch)-direct*sin(pitch)
  var stable=focus-Vector3.UP*(jump*0.64)
- var desired=stable-direct*(4.85+v*0.032)+Vector3.UP*(2.36-3.1*uphill)
- if on_foot:desired=stable-direct*3.4+Vector3.UP*1.98
+ var desired=stable-axis*(4.85+v*.032)+normal*(2.36+.5*plunge)
+ # Garder le dégagement de la tête du convoi à la sortie d'un creux.
+ var rear=position_at(vd-5.3*cos(pitch))
+ desired.y=maxf(desired.y,rear.y+1.85)
+ if on_foot:desired=stable-axis*3.4+normal*1.98
  if not inverted and (absf(orbit)>.001 or absf(tilt)>.001):
   var radius=4.2 if on_foot else 5.7
-  desired=stable-direct.rotated(Vector3.UP,orbit)*radius*cos(tilt)+Vector3.UP*(2.15+sin(tilt)*radius)
+  var tangent=axis*cos(orbit)+right_at(vd)*sin(orbit)
+  var rotated=stable-tangent*radius*cos(tilt)+normal*(2.15+sin(tilt)*radius)
+  desired=desired.lerp(rotated,smoothstep(0,.35,absf(orbit)+absf(tilt)))
  if camera_first:camera.position=desired;camera_first=false
  else:camera.position=camera.position.lerp(desired,1.0-exp(-dt*9.5))
- var aim=stable+direct*3.15+Vector3.UP*(0.78+uphill*3.1)
+ if not inverted:
+  # Projeter la position lissée près du rail et vérifier le dégagement
+  # après rotation, même lorsque la caméra se trouve en amont du wagon.
+  var along=vd
+  for k in 5:
+   var local_delta=camera.position-position_at(along)
+   along=clampf(along+local_delta.dot(Vector3.BACK.rotated(Vector3.UP,heading_at(along))),0,total)
+  var across=(camera.position-position_at(along)).dot(right_at(along))
+  camera.position.y=maxf(camera.position.y,maxf(position_at(along).y,ground_y(along,across))+1.20)
+ var aim=stable+axis*3.15+normal*(.78-.38*plunge)
+ if on_foot:aim=stable+direct*2.35+Vector3.UP*.90
  if is_instance_valid(boss) and total-d<38:aim.y+=(1.0-smoothstep(19.0,38.0,total-d))*0.69
  if not inverted:aim=aim.lerp(stable+Vector3.UP*.95,smoothstep(0,.68,absf(orbit)+absf(tilt)))
  camera.look_at(aim,Vector3.UP)
@@ -666,7 +673,7 @@ func update_scene(d:float,v:float,dt:float,on_foot:bool,offset:float,jump:float,
   camera.look_at(focus+frame*Vector3(0,0.89,2.1),frame.y)
  if dynamic_camera and not inverted and not on_foot and not reduced:
   camera.rotate_object_local(Vector3(0,0,1),bank*.20)
- var target_fov=65.0 if inverted else 59.0+v*.32+(5.0 if boosting and dynamic_camera and not reduced else 0.0)
+ var target_fov=65.0 if inverted else 59.0+v*.32+((5.0*float(boosting)+4.0*plunge) if dynamic_camera and not reduced else 0.0)
  camera.fov=lerpf(camera.fov,target_fov,minf(1,dt*3))
  for i in range(opened_signals.size()-1,-1,-1):
   if time>opened_signals[i].until:

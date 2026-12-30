@@ -114,8 +114,11 @@ func go():
    g._process(1)
    check(g.paused and not g.dash.braking and g.dash.stick==Vector2.ZERO and t==g.driving,"Pause")
    g.close_modal()
+  var places={}
   for sec in 8:
    check(g.sector==sec and g.ch==chapter and g.phase=="drive","Wrong sector")
+   check(not places.has(g.world.biome.place),"Décor répété")
+   places[g.world.biome.place]=true
    pads_total+=g.world.adventure.pads.size()
    check(g.world.adventure.pads.size()==2,"Missing accelerator")
    if is_instance_valid(g.world.adventure.landmark):landmarks+=1
@@ -125,7 +128,7 @@ func go():
    var old_remaining:float=g.boss_remaining()
    var had_special=false
    while g.sector==sec and not g.at_finish() and count<2200:
-    g.dash.stick=Vector2.RIGHT if sec%2==1 and g.d>g.world.branch_start-27 and g.d<g.world.branch_start else Vector2.ZERO
+    g.dash.stick=(Vector2.RIGHT if sec%2==1 else Vector2.LEFT) if g.d>g.world.branch_start-27 and g.d<g.world.branch_start else Vector2.ZERO
     if sec%2==1 and g.junction_choice==-1 and g.world.adventure.gold_d-g.d<6 and not g.world.adventure.gold_done:g.do_jump()
     g.dash.braking=false
     var prev_boost:float=g.boost_time
@@ -215,14 +218,14 @@ func go():
      g.show_home()
    await process_frame
  print("Loops ",loops," sequences ",specials)
- check(loops==30 and specials>=30,"Spectacles")
+ check(loops==8 and specials==10,"Spectacles")
  check(max_speed>19.0 and max_speed<=75.0/3.6+.0001 and scenes.size()==31,"Speed or cut count")
  check(pads_total==160 and boosts>=140,"Accelerator activations")
- check(gold_success>=30 and landmarks>=70 and broken>0,"Branch, landmark or broken track")
+ check(gold_success>=30 and landmarks==13 and broken>0,"Branch, landmark or broken track")
  print("ADVENTURE pads=",pads_total," boosts=",boosts," gold=",gold_success," landmarks=",landmarks," broken_track=",broken)
  check(FileAccess.get_file_as_string(S.OLD+"1.json").contains('10000000000'),"Old save mutated")
  check(auto_sectors==70 and gates_single>=20 and brakes_single>=18 and nim_states.size()>=5,"New mechanics")
- print("QA_060 total_errors=",errors," speed=",max_speed," scenes=",scenes.size()," voices=",voiced," range_s=",[totals.min(),totals.max()]," auto_sectors=",auto_sectors," gates_single=",gates_single," brakes_single=",brakes_single," nim_states=",nim_states.keys()," boss_distance_checks=",boss_km_checks)
+ print("QA_061 total_errors=",errors," speed=",max_speed," scenes=",scenes.size()," voices=",voiced," range_s=",[totals.min(),totals.max()]," auto_sectors=",auto_sectors," gates_single=",gates_single," brakes_single=",brakes_single," nim_states=",nim_states.keys()," boss_distance_checks=",boss_km_checks)
  for player in g.fixed_sounds.values():player.stop()
  await create_timer(.3).timeout
  g.queue_free()

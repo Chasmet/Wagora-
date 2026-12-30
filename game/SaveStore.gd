@@ -38,7 +38,7 @@ static func valid(data:Dictionary)->bool:
  if won!=(b==3) or (b>0 and s!=7):return false
  if data.cleared!=c+int(won):return false
  if data.driving<0 or data.distance<3 or data.health<=0:return false
- if data.has("route_version") and data.route_version!=5:return false
+ if data.has("route_version") and data.route_version!=5 and data.route_version!=6:return false
  for key in ["boss_intro_seen","victory_seen"]:
   if data.has(key) and typeof(data[key])!=TYPE_BOOL:return false
  return true

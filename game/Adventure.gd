@@ -5,7 +5,7 @@ const BOOST_SPEED=75.0/3.6
 const BOOST_DURATION=4.0
 const NAMES=[["Tronc basculant","Rochers roulants"],["Racines géantes","Liane mobile"],["Wagonnet des mines","Cristaux mobiles"],["Geyser de braise","Dalle brûlante"],["Passerelle de verre","Éclats de verre"],["Avalanche de glace","Bloc de givre"],["Plateforme mobile","Barrière d’Azur"],["Piston mobile","Engrenage"],["Traverses fantômes","Faille de brume"],["Onde orbitale","Cristal instable"]]
 const PALETTES=["a36b40","7b9b52","bda6f2","ff7841","80e5e9","b2d8ec","f7ce75","d59859","8a7aca","6ee6ff"]
-const LANDMARKS=["Passage des arches","Grotte lumineuse","Pont suspendu","Cascade"]
+const Biome=preload("res://game/Biome.gd")
 var world
 var pads:Array[Dictionary]=[]
 var landmark:Node3D
@@ -106,13 +106,14 @@ func _anchor(d:float,offset:float=0.0)->Node3D:
  var a=Node3D.new();add_child(a);a.position=_point(d,offset);a.rotation.y=world.heading_at(d);return a
 
 func plan_pads()->Array[float]:
- return Route.pad_positions(world.total)
+ return Route.pad_positions(world.total,world.branch_start)
 
 func prepare(w)->void:
  world=w
  var blue=paint(w,"42e9fb",1.85);var navy=paint(w,"16496b");var amber=paint(w,"f3c76d",.6)
  for at in plan_pads():
   var a=_anchor(at)
+  a.basis=w.track_frame(at)
   for z in [-1.25,0.0,1.25]:
    block(w,a,Vector3(1.79,.10,.80),Vector3(0,.18,z),navy)
    arrow(w,a,z,blue)
@@ -149,39 +150,20 @@ func tick(d:float)->void:
  if is_instance_valid(landmark):landmark.visible=absf(d-landmark_d)<96
 
 func _build_landmark()->void:
- # Réserver 14 m rectilignes entre la rencontre et le premier obstacle.
+ # Une seule arche, réservée aux gares, ou une source au bord de l'eau.
+ # Le repère est fixé à la hauteur du rail, même sur une forte déclivité.
+ if world.biome.place not in [Biome.DEPOT,Biome.WATER]:return
  landmark_d=33.0
  landmark=_anchor(landmark_d)
- var kind:int=(world.chapter+world.sector)%4
  var stone=paint(world,PALETTES[world.chapter]);var trim=paint(world,"344a58");var light=paint(world,"83e9e9",1.0)
- match kind:
-  0,1:
-   # Three portals across a clear straight; open interior for the wagon/camera.
-   for z in [-7.0,0.0,7.0]:
-    for s in [-1,1]:
-     var col=block(world,landmark,Vector3(.75,4.0,.90),Vector3(s*2.85,1.8,z),stone);col.rotation.z=s*.12
-     orb(landmark,Vector3(s*2.55,3.80,z),Vector3(.69,.75,.9),light,6)
-    block(world,landmark,Vector3(5.3,.55,.95),Vector3(0,4.62,z),trim)
-    if kind==1:
-     for s in [-1,1]:
-      orb(landmark,Vector3(s*4.05,2.4,z),Vector3(2.8,5.1,3.7),trim,5)
-      orb(landmark,Vector3(s*3.1,1.1,z+.8),Vector3(.65,1.5,.65),light,5)
-   if kind==1:
-    for z in [-3.6,3.6]:block(world,landmark,Vector3(5.6,.6,6.6),Vector3(0,4.9,z),stone)
-  2:
-   # Suspension cables and timber beams flank the existing rails; no new
-   # colliders or unsupported gap in the route.
-   for s in [-1,1]:
-    for z in [-7.,7.]:
-     block(world,landmark,Vector3(.44,5.0,.44),Vector3(s*2.15,1.32,z),stone)
-    var points=[Vector3(s*2.15,3.62,-7),Vector3(s*2.15,1.9,-3.5),Vector3(s*2.15,1.35,0),Vector3(s*2.15,1.9,3.5),Vector3(s*2.15,3.62,7)]
-    for j in points.size()-1:
-     world.beam(landmark,points[j],points[j+1],.13,trim)
-     block(world,landmark,Vector3(.09,points[j].y,.09),Vector3(s*2.15,points[j].y*.5,points[j].z),trim)
-    block(world,landmark,Vector3(.25,.3,14),Vector3(s*1.62,-.13,0),stone)
-  3:
-   for i in 3:
-    var p=Vector3(4.5+i*.35,2.55,-1.7+i*1.45)
-    orb(landmark,p+Vector3(1.0,.12,0),Vector3(2.9,6.4,2.0),trim,5)
-    block(world,landmark,Vector3(.23,5.3,1.1),p,light,.10)
-    orb(landmark,Vector3(p.x,-.1,p.z),Vector3(1.8,.26,1.3),paint(world,"55bdca",.25),8)
+ if world.biome.place==Biome.DEPOT:
+  for s in [-1,1]:
+   var col=block(world,landmark,Vector3(.75,5.2,.9),Vector3(s*2.85,1.8,0),stone);col.rotation.z=s*.12
+   orb(landmark,Vector3(s*2.55,3.8,0),Vector3(.69,.75,.9),light,6)
+  block(world,landmark,Vector3(5.3,.55,.95),Vector3(0,4.62,0),trim)
+ else:
+  for i in 3:
+   var p=Vector3(4.5+i*.35,2.55,-1.7+i*1.45)
+   orb(landmark,p+Vector3(1.0,.12,0),Vector3(2.9,6.4,2.0),trim,5)
+   block(world,landmark,Vector3(.23,5.3,1.1),p,light,.10)
+   orb(landmark,p+Vector3(0,-2.5,0),Vector3(1.8,.26,1.3),paint(world,"55bdca",.25),8)

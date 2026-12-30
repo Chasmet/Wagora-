@@ -13,7 +13,7 @@ var visible_count:int=0
 
 func populate(w,ch:int,path_length:float,quality:int=0)->void:
  world=w;chapter=ch+1;length_m=path_length;profile=quality
- rng.seed=87371+chapter*139
+ rng.seed=87371+chapter*139+world.sector*501
  var entries=Catalog.SPECIES.filter(func(s):return int(s.chapter)==chapter)
  # 10 little habitats per chapter, two species each. Living populations are fixed
  # per chapter and never attached to the player or wagon.
@@ -90,6 +90,7 @@ func _choose(e:Dictionary,state:String="")->void:
 func _place(e:Dictionary,dt:float)->void:
  var actor:Node3D=e.actor
  var d:float=e.d;var x:float=e.side
+ if absf(d-world.branch_start-12.)<14.:x=signf(x)*maxf(6.,absf(x))
  var pos:Vector3=world.position_at(d)+world.right_at(d)*x
  var floor_y:float=world.ground_y(d,x)
  var floor_offset:float=maxf(0.0,-float(e.spec.min_y))*float(e.scale)

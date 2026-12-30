@@ -18,7 +18,37 @@ const PAL=[
 const SIDES=[-1.0,1.0]
 const ROCKS=[2,3,7,9]
 const HEIGHTS=[41.0,46.0,26.0,46.0,28.0,59.0,21.0,33.0,37.0,31.0]
-const X_GRID=[-68.0,-52.0,-37.0,-27.0,-20.0,-16.0,-13.0,-10.0,-8.0,-6.8,-5.7,-4.7,-3.5,-2.5,-1.7,-1.1,0.0,1.1,1.7,2.5,3.5,4.7,5.7,6.8,8.0,10.0,13.0,16.0,20.0,27.0,37.0,52.0,68.0]
+# La section reste plus étroite que le rayon des virages. Un éventail
+# de terrain de 68 m par côté se repliait sur les rails des grands lacets.
+const X_GRID=[-8.3,-8.1,-7.8,-7.4,-7.0,-6.6,-6.1,-5.7,-4.7,-3.5,-2.5,-1.7,-1.1,0.,1.1,1.7,2.5,3.5,4.7,5.7,6.1,6.6,7.0,7.4,7.8,8.1,8.3]
+const DECK=3.35
+var basin_y:=0.
+var bounds:AABB
+var lane=PackedVector2Array()
+var lane_width=PackedFloat32Array()
+var crest_d:=-100.
+var plunge:=0.
+# Les lieux suivent les huit étapes nommées dans Story.NAMES. Le chapitre
+# choisit les matières, le lieu choisit le relief, les repères et les vues.
+enum { DEPOT, PRAIRIE, MILL, PASSAGE, QUARRY, RAVINE, QUAY, ARENA,
+ WATER, GROVE, LANTERNS, CONVOY, SIGNALS, FOUNDRY, GEYSERS, RINGS, TOWERS }
+const PLACES=[
+ [DEPOT,PRAIRIE,MILL,PASSAGE,QUARRY,RAVINE,QUAY,ARENA],
+ [WATER,PRAIRIE,GROVE,LANTERNS,RAVINE,CONVOY,QUAY,ARENA],
+ [DEPOT,LANTERNS,SIGNALS,PASSAGE,QUARRY,FOUNDRY,RINGS,ARENA],
+ [WATER,PRAIRIE,GEYSERS,RAVINE,FOUNDRY,QUAY,SIGNALS,ARENA],
+ [QUAY,DEPOT,WATER,PASSAGE,GROVE,CONVOY,MILL,ARENA],
+ [PRAIRIE,QUAY,DEPOT,QUARRY,RAVINE,CONVOY,SIGNALS,ARENA],
+ [RAVINE,TOWERS,GROVE,QUAY,SIGNALS,RINGS,DEPOT,ARENA],
+ [FOUNDRY,WATER,DEPOT,RINGS,SIGNALS,CONVOY,PASSAGE,ARENA],
+ [RAVINE,WATER,QUARRY,DEPOT,RINGS,QUAY,CONVOY,ARENA],
+ [DEPOT,PASSAGE,QUAY,TOWERS,LANTERNS,PRAIRIE,RINGS,ARENA]
+]
+var place:int
+var stations:Array[float]=[]
+var grove_scale:=1.0
+var ridge_scale:=1.0
+var crest_scale:=1.0
 var world
 var chapter:int
 var route:int
@@ -47,6 +77,7 @@ var phase:float=0.0
 var clock:float=0.0
 var river_edge:float
 var tick_items:Array[Node3D]=[]
+var habitat_time:=-1.
 static var grain:ImageTexture
 static var shared_meshes:Dictionary={}
 func populate(w,ch:int,seed_id:int,quality:int)->void:
@@ -56,13 +87,11 @@ func populate(w,ch:int,seed_id:int,quality:int)->void:
  rng.seed=60013+seed_id*7527+ch*607
  noise.seed=827+seed_id*277+ch*404;noise.frequency=0.13;noise.fractal_octaves=3
  for c in PAL[chapter]:palette.append(Color("#"+c))
- mist=palette[3].lerp(palette[4],0.35)
- # Break up hills with broad rivers. Flat, wide paths flank the track on the crossings.
- for i in range(3):
-  var center:float=length_m*([0.118,0.38,0.744][i]+0.021*sin(phase+i*1.3))
-  var radius:float=rng.randf_range(12.5,18.0)*(1.26 if chapter in [4,6,9] else 1.0)
-  spans.append(Vector2(center,radius))
+ place=PLACES[chapter][route]
  river_edge=1.0 if cos(phase)>=0.0 else -1.0
+ _district()
+ _survey()
+ mist=palette[3].lerp(palette[4],0.35)
  _light()
  _materials()
  _models()
@@ -76,6 +105,127 @@ func populate(w,ch:int,seed_id:int,quality:int)->void:
  _weather()
  tick(0.0,0.0)
 
+# Le tablier se termine avant la séparation et reprend après la jonction.
+# Le rayon est calculé dans l’espace disponible, même sur les routes courtes.
+func _crossing(from_m:float,to_m:float)->void:
+ var a=maxf(3.,from_m);var b=minf(length_m-31.,to_m)
+ if a<world.branch_start:b=minf(b,world.branch_start-6.)
+ else:a=maxf(a,world.branch_start+30.)
+ if world.loop.index>=0:b=minf(b,world.loop.mid-24.)
+ if b-a>=15.:spans.append(Vector2((a+b)*.5,(b-a)*.5))
+
+func _district()->void:
+ var fork:float=world.branch_start
+ var departure=7.0
+ var arrival=length_m-33.
+ match place:
+  DEPOT:
+   stations.assign([departure,38.])
+   _crossing(fork+36.,fork+58.)
+   palette[3]=palette[3].lerp(Color("#ffd499"),.21)
+  PRAIRIE:
+   # Horizon dégagé, sans ouvrage au ras de la voie.
+   grove_scale=.44;ridge_scale=.34;crest_scale=.60
+   palette[0]=palette[0].lerp(palette[1],.38)
+   palette[6]=palette[6].lerp(palette[1],.26)
+  MILL:
+   _crossing(40.,68.);grove_scale=.58;ridge_scale=.53
+   palette[6]=palette[6].lerp(palette[7],.28)
+  PASSAGE:
+   ridge_scale=1.22;grove_scale=.36
+   palette[3]=palette[3].lerp(palette[4],.56)
+   palette[0]=palette[0].lerp(palette[2],.54)
+  QUARRY:
+   grove_scale=.17;ridge_scale=1.34;crest_scale=1.19
+   if chapter==0:
+    palette[2]=Color("#ddd6bd");palette[0]=Color("#c1b990")
+  RAVINE:
+   _crossing(13.,fork-6.)
+   ridge_scale=.71;grove_scale=.25;crest_scale=1.23
+  QUAY:
+   stations.assign([departure,22.,arrival])
+   _crossing(38.,64.)
+   _crossing(fork+30.,arrival-10.)
+   grove_scale=.32;ridge_scale=.5
+   palette[3]=palette[3].lerp(palette[9],.25)
+  WATER:
+   _crossing(4.,33.);_crossing(49.,fork-6.);_crossing(fork+30.,arrival)
+   grove_scale=.46;ridge_scale=.44;crest_scale=.66
+   palette[4]=palette[4].lerp(palette[9],.30)
+  GROVE:
+   grove_scale=1.12;ridge_scale=.48
+   palette[3]=palette[3].lerp(palette[6],.23)
+  LANTERNS:
+   _crossing(25.,49.)
+   palette[3]=palette[3].lerp(palette[2],.49)
+   palette[4]=palette[4].darkened(.36)
+  CONVOY:
+   _crossing(fork+31.,arrival-5.)
+   stations.assign([arrival]);grove_scale=.47
+  SIGNALS:
+   _crossing(12.,32.);_crossing(fork-32.,fork-6.)
+   grove_scale=.32;crest_scale=.71
+  FOUNDRY:
+   stations.assign([departure])
+   _crossing(38.,fork-6.)
+   palette[3]=palette[3].lerp(palette[9],.4)
+   grove_scale=.18
+  GEYSERS:
+   _crossing(14.,42.);_crossing(fork+32.,arrival)
+   grove_scale=.31;ridge_scale=.66
+  RINGS:
+   grove_scale=.44;ridge_scale=.40;crest_scale=.72
+   palette[3]=palette[3].lerp(palette[7],.28)
+  TOWERS:
+   _crossing(44.,fork-6.);stations.assign([departure])
+   grove_scale=.26;ridge_scale=.49
+  ARENA:
+   # Arrière-plan épuré à l'approche du boss.
+   grove_scale=.22;crest_scale=1.14;ridge_scale=.67
+   palette[3]=palette[3].lerp(Color("#f3705c"),.36)
+   palette[4]=palette[4].darkened(.25)
+   palette[0]=palette[0].lerp(palette[2],.48)
+
+func _survey()->void:
+ # Un seul fond de vallée sous le point le plus bas du tracé. Il reste
+ # horizontal en virage, même lorsque la voie suivante se trouve 30 m plus bas.
+ bounds=AABB(world.position_at(0.),Vector3.ZERO)
+ for i in range(ceili(length_m*.5)+1):
+  var d=minf(2.*i,length_m)
+  var p:Vector3=world.position_at(d)
+  bounds=bounds.expand(p)
+  lane.append(Vector2(p.x,p.z))
+  lane_width.append(7. if absf(d-world.branch_start-12.)<16. else 5. if _loop_open(d) else 3.8)
+  var drop:float=world.position_at(d-15.).y-world.position_at(d+15.).y
+  if drop>plunge:
+   plunge=drop;crest_d=d
+ basin_y=bounds.position.y-(36. if chapter in [5,6,9] else 21. if place in [WATER,QUAY] else 29.)
+ if plunge<9.:return
+ # Créer un viaduc autour de la plongée. Les portées voisines ne doivent
+ # jamais se superposer ni mordre sur la zone réservée aux aiguillages.
+ var a=maxf(5.,crest_d-15.);var b=minf(crest_d+16.,length_m-29.)
+ if crest_d<world.branch_start:b=minf(b,world.branch_start-6.)
+ else:a=maxf(a,world.branch_start+30.)
+ if world.loop.index>=0:b=minf(b,world.loop.mid-24.)
+ if b-a<15.:return
+ for i in range(spans.size()-1,-1,-1):
+  var v=spans[i]
+  if b<v.x-v.y-5. or a>v.x+v.y+5.:continue
+  a=minf(a,v.x-v.y);b=maxf(b,v.x+v.y);spans.remove_at(i)
+ _crossing(a,b)
+
+func _clear_lane(p:Vector3,radius:float)->bool:
+ # Test au chargement du secteur, jamais par image. Une falaise peut
+ # sembler à bonne distance ici et couper la voie 40 m plus loin.
+ var q=Vector2(p.x,p.z)
+ for i in lane.size():
+  var r=radius+lane_width[i]
+  if q.distance_squared_to(lane[i])<r*r:return false
+ return true
+
+func _vista(d:float)->bool:
+ return absf(d-crest_d)<26. or absf(world.position_at(d+5.).y-world.position_at(d-5.).y)>4.4
+
 func over_bridge(d:float)->bool:
  for v in spans:
   if absf(v.x-d)<v.y:return true
@@ -87,42 +237,25 @@ func _depth(d:float)->float:
  return result
 func terrain_height(w,d:float,x:float)->float:
  var rail_y:float=w.position_at(d).y
- if over_bridge(d) and absf(x)<4.87:return rail_y-0.18
+ if over_bridge(d) and absf(x)<=DECK:return rail_y-0.18
  return _elevation(d,x,rail_y,_depth(d))
 func _elevation(d:float,x:float,rail_y:float,gap:float)->float:
  var a=absf(x)
+ # Un ballast commun empêche la pente du talus de masquer la voie extérieure.
+ if a<=5.7 and absf(d-world.branch_start-12.)<=15.:return rail_y-.33
  var roll=sin(d*0.095+x*0.21+phase)*0.46+cos(d*0.15-x*0.15)*0.3
  var n=noise.get_noise_2d(d,x)
  var floor_y=rail_y-0.33+smoothstep(1.6,5.0,a)*(0.18+0.18*roll+0.17*n)
- var ridge=smoothstep(4.5,17,a)
- var near_water=0.0
- if x*river_edge>0.0:near_water=0.5+sin(d*0.038+phase)*0.5
- if chapter==4:near_water=0.9+roll*0.10
- if chapter in [6,9]:near_water=0.83+0.25*roll
- floor_y+=ridge*lerpf(3.0+3.3*roll+2.9*n,-4.8+1.9*roll+1.3*n,near_water)
- floor_y+=smoothstep(11.0,38.0,a)*(6.3+6.6*sin(d*0.043+x*0.086)+6.0*n)
- if chapter in [2,3,5]:floor_y+=4.5*smoothstep(7.5,25.0,a)
- if chapter in [6,9]:floor_y-=smoothstep(5.1,20.0,a)*10.0
- if chapter==4:floor_y-=smoothstep(15.0,30.0,a)*5.0
- # The near five metres form a continuous walkable shoulder. Beyond them,
- # switch from vertical rock benches to a sheer drop as the route turns.
- if a>5.05:
-  var gorge=sin(d*.043+phase)*signf(x)
-  var cut=1.0-smoothstep(-.44,.09,gorge)
-  var ledge=smoothstep(6.6,10.6,a)
-  var rock=LEDGE_HEIGHT[chapter]*(.30+.13*n)
-  if chapter in [4,6,9]:rock*=.37
-  if chapter==2:cut*=.44
-  floor_y+=ledge*lerpf(rock,-9.6+roll*2.3,cut)
-  if chapter in [3,7]:floor_y+=2.9*smoothstep(15.1,16.3,a)
- return floor_y-gap*(10.5 if chapter not in [6,9] else 17.0)*(1.0-smoothstep(17.0,36.0,a))
+ # Une lèvre irrégulière porte la végétation, suivie d’une paroi à pic.
+ # Au centre d’un viaduc le relief disparait complètement sous l’eau.
+ if a>5.7:
+  var lip=6.9+.38*sin(d*.19+phase)*signf(x)+.23*n
+  floor_y+=smoothstep(5.7,6.8,a)*(.45+.57*roll+.72*n)
+  var fall=smoothstep(lip,8.3,a)
+  floor_y=lerpf(floor_y,basin_y-3.,fall)
+ return lerpf(floor_y,basin_y-3.,gap)
 func _side_pos(d:float,x:float)->Vector3:
- # Bend only the inner 7 m of ground with the track. Farther away, the terrain
- # continues parallel to the X axis, without inverted faces on 9.5 m bends.
- var p:Vector3=world.position_at(d)
- var inside:float=clampf(x,-7.0,7.0)
- p+=world.right_at(d)*inside+Vector3.RIGHT*(x-inside)
- return p
+ return world.position_at(d)+world.right_at(d)*x
 func _site(d:float,x:float)->Vector3:
  var p=_side_pos(d,x)
  p.y=_elevation(d,x,p.y,_depth(d));return p
@@ -325,12 +458,12 @@ func _land()->void:
   NORMAL=normalize(NORMAL+vec3(dFdx(detail),dFdy(detail),0.)*.095);
  }""")
  mat.set_shader_parameter("grain_map",grain)
- var ds=1.85 if profile<2 else 2.7
+ var ds=1.05 if profile<2 else 1.4
  var sections=ceili(length_m/80.0)
  for k in range(sections):
   var d1=length_m*k/sections;var d2=length_m*(k+1)/sections
-  if k==0:d1-=16.0
-  if k==sections-1:d2+=100.0
+  if k==0:d1-=10.0
+  if k==sections-1:d2+=12.0
   var count=ceili((d2-d1)/ds);var width=X_GRID.size()
   var st=SurfaceTool.new();st.begin(Mesh.PRIMITIVE_TRIANGLES)
   for i in range(count+1):
@@ -341,13 +474,12 @@ func _land()->void:
    var gap=_depth(d)
    for j in range(width):
     var x:float=X_GRID[j]
-    var offset=clampf(x,-7.0,7.0)
-    var pos=base+right*offset+Vector3.RIGHT*(x-offset)
+    var pos=base+right*x
     pos.y=_elevation(d,x,base.y,gap)
     var patch=0.44+noise.get_noise_2d(d*.37,x*.57)*.74+0.14*sin(d*.53+x)
     var c=palette[0].lerp(palette[1],clampf(patch,0.0,1.0))
     c=c.lerp(palette[2],.84*maxf(smoothstep(1.8,6.6,absf(pos.y-base.y)),1.0-smoothstep(1.0,1.78,absf(x))))
-    if absf(x)>32.0:c=c.lerp(mist,.26)
+    c=c.lerp(mist,.24*smoothstep(8.,45.,base.y-pos.y))
     st.set_color(c.srgb_to_linear());st.add_vertex(pos)
     if i<count and j<width-1:
      var a=i*width+j
@@ -359,69 +491,96 @@ func _land()->void:
   add_child(obj)
   # Rail and foot motion use the same height function without a CPU ray cast.
 func _waterways()->void:
- var reach=ceili(length_m/28.0)
- var sheet=PlaneMesh.new();sheet.size=Vector2(59.0,54.0);sheet.subdivide_width=18;sheet.subdivide_depth=14
- for k in range(reach):
-  var d=(k+.5)*length_m/reach
-  var basin=MeshInstance3D.new();basin.mesh=sheet;basin.material_override=pool_mat
-  basin.position=world.position_at(d)+Vector3.DOWN*(2.5 if chapter not in [6,9] else 8.0)
-  # Keep water clear of a neighbouring downhill section.
-  for q in range(-4,5):basin.position.y=minf(basin.position.y,world.position_at(d+q*7.0).y-1.6)
-  basin.visibility_range_end=100.0;basin.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF;add_child(basin)
+ var sheet=PlaneMesh.new()
+ sheet.size=Vector2(bounds.size.x+470.,bounds.size.z+470.)
+ sheet.subdivide_width=48;sheet.subdivide_depth=48
+ var basin=MeshInstance3D.new();basin.mesh=sheet;basin.material_override=pool_mat
+ basin.position=Vector3(bounds.get_center().x,basin_y,bounds.get_center().z)
+ basin.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF;add_child(basin)
  var cladding=Color("#665057") if chapter not in [4,5,6] else Color("#bcaa91")
  for v in spans:
-  var segs=ceili(v.y*1.4)
-  for i in range(segs):
-   var d=lerpf(v.x-v.y-1.2,v.x+v.y+1.2,(i+.5)/segs)
-   var a:Vector3=world.position_at(d)
+  # Le tablier est un ruban continu. Une même largeur de poutre sur
+  # chaque côté laissait des trous à l’extérieur des virages serrés.
+  var segs=ceili((v.y+1.)*2.)
+  var st=SurfaceTool.new();st.begin(Mesh.PRIMITIVE_TRIANGLES)
+  var prev:Array[Vector3]=[]
+  for i in range(segs+1):
+   var d=lerpf(v.x-v.y-1.,v.x+v.y+1.,float(i)/segs)
+   var c:Vector3=world.position_at(d)
    var side:Vector3=world.right_at(d)
-   var d_rot:float=world.heading_at(d)
-   var slope:float=atan2(world.position_at(d+.51).y-world.position_at(d-.51).y,1.02)
-   _put("box",a+Vector3.DOWN*.43,Vector3(9.8,.47,2.52),cladding,d_rot,0,-slope)
-   for sign_x in SIDES:
-    var end=a+side*sign_x*4.73
-    var joint=a+side*sign_x*2.88
-    # Planks and inlaid brass strips mark the edge above each ravine.
-    _put("box",joint+Vector3.DOWN*.18,Vector3(3.38,.096,.073),cladding.lightened(.23),d_rot,0,-slope)
-    _put("box",end-side*sign_x*.22+Vector3.DOWN*.17,Vector3(.099,.094,2.52),palette[8].darkened(.39),d_rot,0,-slope)
-    _put("box",end-side*sign_x*3.35+Vector3.DOWN*.165,Vector3(.145,.083,2.25),palette[5].lightened(.28),d_rot,0,-slope)
-    _put("box",end+Vector3.UP*.44,Vector3(.13,.12,2.43),palette[5],d_rot,0,-slope)
-    _put("box",end+Vector3.UP*.24,Vector3(.13,.09,2.43),palette[8].darkened(.37),d_rot,0,-slope)
-    _put("box",end+Vector3.UP*.06,Vector3(.25,1.17,.23),palette[2],d_rot)
-    if i%2==0:_put("rock",end+Vector3.UP*.72,Vector3(.15,.16,.15),palette[8],d_rot,1)
-    if i%4==0:
-     _put("pillar",end+Vector3.DOWN*18.0,Vector3(.65,17.57,.65),cladding,d_rot)
-     _beam(end-Vector3.UP*3.7,end-Vector3.UP*.52-side*3.7*sign_x,.44,cladding)
-  if chapter in [0,1,2,3,4,5,7,8]:
-   var p=_side_pos(v.x,river_edge*12.7)
-   var top=rng.randf_range(8.0,15.0)
-   _put("cliff",p+Vector3(4.0*river_edge,0,0),Vector3(4.0,top,6.0),palette[2],rng.randf())
+   var row:Array[Vector3]=[c-side*DECK,c+side*DECK]
+   # En virage incliné la diagonale d'une dalle unique traversait
+   # les rails. Quatre bandes épousent la pente et les deux rives.
+   var top=.36 if i==0 or i==segs else .18
+   for x in [-DECK,-1.7,0.,1.7,DECK]:
+    st.set_color(cladding.srgb_to_linear());st.add_vertex(c+side*x-Vector3.UP*top)
+   for j in [1,0]:
+    st.set_color(cladding.srgb_to_linear());st.add_vertex(row[j]-Vector3.UP*.66)
+   if i:
+    var k=(i-1)*7
+    for j in 7:
+     var left=k+j;var right=k+(j+1)%7
+     for idx in [left,right,left+7,right,right+7,left+7]:st.add_index(idx)
+    for j in 2:
+     _beam(prev[j]+Vector3.UP*.46,row[j]+Vector3.UP*.46,.11,palette[5])
+     _beam(prev[j]-Vector3.UP*.18,row[j]-Vector3.UP*.18,.12,palette[8])
+   if i%2==0:
+    _beam(row[0]-Vector3.UP*.18,row[1]-Vector3.UP*.18,.063,cladding.lightened(.3))
+    for end in row:
+     _beam(end-Vector3.UP*.53,end+Vector3.UP*.51,.17,palette[2])
+     if i%4==0:_put("rock",end+Vector3.UP*.6,Vector3(.14,.16,.14),palette[8],0.,1)
+   if i%9==4:
+    var height=c.y-basin_y+1.
+    _put("pillar",c-Vector3.UP*height,Vector3(.86,height-.47,.86),cladding)
+    for end in row:_beam(c-Vector3.UP*5.,end-Vector3.UP*.49,.45,cladding)
+   prev=row
+  st.generate_normals()
+  var deck=MeshInstance3D.new();deck.mesh=st.commit();deck.material_override=stone_mat
+  deck.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF;add_child(deck)
+  if chapter not in [6,9] and place in [MILL,RAVINE,WATER,GEYSERS] and v==spans[0]:
+   var p=_side_pos(v.x,river_edge*18.)
+   if not _clear_lane(p,8.):continue
+   var height=p.y-basin_y+rng.randf_range(5.,14.)
+   p.y=basin_y
+   var yaw:float=world.heading_at(v.x)
+   var axis:Vector3=world.right_at(v.x)*river_edge
+   _put("cliff",p+axis*4.,Vector3(5.,height,6.),palette[2],yaw)
    for j in range(3):
-    var pour=MeshInstance3D.new();var mesh=QuadMesh.new();mesh.size=Vector2(2.6,top+7.0);mesh.subdivide_width=4;mesh.subdivide_depth=8
-    pour.mesh=mesh;pour.material_override=falls_mat;pour.position=p+Vector3(-1.1*river_edge,top*.5-3.8,(j-1)*1.77)
-    pour.rotation.y=PI*.5+float(j-1)*.47;pour.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-    pour.visibility_range_end=100;add_child(pour)
-    for i in range(3):
-     _put("rock",p+Vector3(-river_edge*1.5,-2.36+rng.randf()*.55,(j-1)*1.75+rng.randf()),Vector3(.85,.71,.65),palette[8].lerp(Color.WHITE,.8) if chapter not in [3,7] else palette[8],0,1)
+    var pour=MeshInstance3D.new();var mesh=QuadMesh.new();mesh.size=Vector2(2.6,height+1.);mesh.subdivide_width=4;mesh.subdivide_depth=8
+    var lip=p-axis*1.1+Vector3.BACK.rotated(Vector3.UP,yaw)*(j-1)*1.77
+    pour.mesh=mesh;pour.material_override=falls_mat;pour.position=lip+Vector3.UP*(height*.5-.66)
+    pour.rotation.y=yaw+PI*.5+float(j-1)*.47;pour.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    pour.visibility_range_end=132;add_child(pour)
+    _put("rock",lip-1.6*axis,Vector3(1.7,.58,1.25),palette[8].lerp(Color.WHITE,.8) if chapter not in [3,7] else palette[8],yaw,1)
 func _villages()->void:
- for i in range(4):
-  var d=length_m*(0.089+float(i)*.261)
-  var sign_x=1.0 if i%2==0 else -1.0
+ var vistas=1 if place in [PRAIRIE,RAVINE,ARENA] else 3 if place in [DEPOT,QUAY,FOUNDRY] else 2
+ for i in vistas:
+  var d=length_m*(.34+.20*sin(phase)+i)/vistas
+  var sign_x=1.0 if (i+route)%2==0 else -1.0
   # GLB panoramas are up to 67 m wide and 89 m deep. Keep their entire
   # projected volume beyond every bend they span, including the road shoulders.
   var p:Vector3=world.position_at(d)
-  for delta in range(-43,71,3):
-   var sample:Vector3=world.position_at(d+delta)
-   p.x=sign_x*maxf(p.x*sign_x,sample.x*sign_x)
-  p+=Vector3(34.0*sign_x,-.8,-19.0)
+  p.x=bounds.end.x+34.0 if sign_x>0. else bounds.position.x-34.0
+  p.y=basin_y-.12;p.z-=19.
   var item=world.spawn_asset(Chapters.world_path(chapter,"Panorama-anime"),self,p,0.0,Vector3.ONE*.65,"Ambiance")
   if item:
    item.name="Panorama_%d"%i;item.set_meta("distance",d);tick_items.append(item)
- for fraction in [0.022,0.23,0.51,0.81,0.971]:
-  var d=length_m*fraction
-  if _loop_open(d,8.):continue
-  var station=world.spawn_asset(Chapters.world_path(chapter,"Gare-anime"),self,_side_pos(d,4.4),world.heading_at(d),Vector3.ONE,"Ambiance")
+ # Une gare est orientée de face et centrée sur ses 8 m de quai.
+ for i in stations.size():
+  var d=stations[i]
+  if _loop_open(d,8.) or over_bridge(d) or _vista(d):continue
+  var sign_x:float=SIDES[(chapter+route+i)%2]
+  if not _clear_lane(_side_pos(d,8.6*sign_x),4.4):
+   sign_x=-sign_x
+   if not _clear_lane(_side_pos(d,8.6*sign_x),4.4):continue
+  var yaw:float=world.heading_at(d)+(PI if sign_x<0. else 0.)
+  var pos:Vector3=_side_pos(d,5.6*sign_x)-Vector3.BACK.rotated(Vector3.UP,yaw)*4.
+  var station=world.spawn_asset(Chapters.world_path(chapter,"Gare-anime"),self,pos,yaw,Vector3.ONE,"Ambiance")
   if station:
+   # Les gares se prolongent sur pilotis sur les terrains bas.
+   for offset in [1.,7.]:
+    var pier=pos+Vector3(4.5,0.,offset).rotated(Vector3.UP,yaw)
+    _foundation(pier,yaw,.32)
    station.name="Gare_%d"%int(d);station.set_meta("distance",d);tick_items.append(station)
 
 # Radial sections of each cliff (width, height, pigment). Irregular horizontal
@@ -505,9 +664,10 @@ func _cliffs()->void:
   var sign_x:float=SIDES[i%2]
   var span=rng.randf_range(42.,78.)
   var p=_side_pos(d,sign_x*span)
-  p.y-=9.5 if chapter!=6 else -7.0
+  p.y=basin_y+2.
   var w=minf(span*.335,rng.randf_range(14.0,27.0))
-  var h:float=HEIGHTS[chapter]*(0.68+rng.randf()*.78)+6.0
+  if not _clear_lane(p,w*1.6):continue
+  var h:float=HEIGHTS[chapter]*(0.68+rng.randf()*.78)*crest_scale+bounds.size.y*.85+23.
   var yaw=rng.randf_range(-PI,PI)
   var tint=Color.WHITE.lerp(palette[4],rng.randf_range(.04,.31))
   _put(key,p,Vector3(w,h,w*1.02),tint,yaw)
@@ -515,15 +675,20 @@ func _cliffs()->void:
    var snow_scale=.29 if chapter==0 else .44
    _put("peak",p+Vector3.UP*h*(1.-snow_scale),Vector3(w*.42,h*snow_scale*1.24,w*.42),Color("#eaf3ff"),yaw)
   if chapter==2:
-   _put("cliff",_side_pos(d,sign_x*23.0),Vector3(rng.randf_range(6.2,8.0),rng.randf_range(15.0,23.0),7.6),palette[2],yaw)
+   var q=_side_pos(d,sign_x*23.)
+   if not _clear_lane(q,11.):continue
+   var height=q.y-basin_y+rng.randf_range(15.,23.)
+   q.y=basin_y
+   _put("cliff",q,Vector3(rng.randf_range(6.2,8.0),height,7.6),palette[2],yaw)
  # Bring the distant skyline past the last rail.
  var terminus:Vector3=world.position_at(length_m)
  for i in range(11):
   var far_pos=terminus+Vector3((i-5)*19.0,-11,rng.randf_range(58,91))
-  _put(key,far_pos,Vector3(23.,HEIGHTS[chapter]*rng.randf_range(.87,1.56),24.),Color("#cfd8f5"),rng.randf()*TAU)
+  far_pos.y=basin_y+1.
+  _put(key,far_pos,Vector3(23.,HEIGHTS[chapter]*rng.randf_range(.87,1.56)*crest_scale+bounds.size.y*.75+25.,24.),Color("#cfd8f5"),rng.randf()*TAU)
  # Alternate cliff faces and valley views. Each bench carries a sloping spine
  # and a lower rock spur on the same MultiMesh, with open views of waterfalls.
- var shelf_count=ceili(length_m*.186*density)
+ var shelf_count=ceili(length_m*.186*density*ridge_scale)
  for i in range(shelf_count):
   var d=clampf((i+.5)*length_m/shelf_count+rng.randf_range(-2.2,2.2),5.,length_m-3.)
   var sign_x:float=SIDES[i%2]
@@ -531,20 +696,23 @@ func _cliffs()->void:
   var gorge=sin(d*.043+phase)*sign_x
   if chapter!=2 and gorge<-.13 and i%5!=1:continue
   var x=rng.randf_range(12.1,25.5)*sign_x
-  var p=_site(d,x)
+  var p=_side_pos(d,x)
   var h:float=LEDGE_HEIGHT[chapter]*rng.randf_range(.43,1.15)
-  if chapter==6:p.y=world.position_at(d).y+rng.randf_range(-1.,9.)
+  if _vista(d) or over_bridge(d):h=-rng.randf_range(9.,22.)
+  h=maxf(5.,h+p.y-basin_y)
+  p.y=basin_y
   var w=minf(absf(x)*.278,rng.randf_range(3.2,7.8))
+  if not _clear_lane(p,w*1.65):continue
   var yaw=rng.randf()*TAU
   var tint=Color.WHITE.lerp(palette[1],rng.randf()*.25)
   _put(key,p+Vector3.DOWN*1.15,Vector3(w,h,w*1.17),tint,yaw)
   if profile<2 and i%3!=0:
    var spur=p+Vector3(w*.43*sign_x,-.33,w*.87)
-   _put(key,spur,Vector3(w*.72,h*.63,w*.92),tint.lerp(mist,.24),yaw+.56)
+   if _clear_lane(spur,w*1.34):_put(key,spur,Vector3(w*.72,h*.63,w*.92),tint.lerp(mist,.24),yaw+.56)
   if chapter in [1,4] and i%3==0:
    _put("rock",p+Vector3.UP*(h*.93-.8),Vector3(w*.49,.74,w*.46),palette[6],yaw)
   if chapter in [2,3,4,5,9]:
-   _crystals(p,w*.58,palette[7 if i%2==0 else 8],yaw)
+   _crystals(p+Vector3.UP*(h*.84-1.),w*.58,palette[7 if i%2==0 else 8],yaw)
 func _tree(p:Vector3,h:float,heading:float,i:int)->void:
  var timber=palette[5].lerp(palette[2],rng.randf()*.24)
  var leaf=palette[6].lerp(palette[1],rng.randf()*.56)
@@ -589,19 +757,26 @@ func _crystals(p:Vector3,h:float,c:Color,yaw:float)->void:
   var base=p+Vector3.RIGHT.rotated(Vector3.UP,a)*h*.18
   var scale_v=Vector3(.155*h,(1.25-j*.24)*h,.165*h)
   _put("quartz",base,scale_v,c.lerp(palette[2],j*.18),a,1 if j==0 else 0,0,-.23-j*.16)
+func _near_station(d:float)->bool:
+ for stop in stations:
+  if absf(stop-d)<9.:return true
+ return false
 func _edges()->void:
  var quality:float=[1.0,.82,.59,.42][profile]
- var count=ceili(length_m*quality*(.61 if chapter in [0,1,5,8] else .36))
+ var count=ceili(length_m*quality*grove_scale*(.34 if chapter in [0,1,5,8] else .22))
  for i in range(count):
   var d=rng.randf_range(1.0,length_m-2.0)
-  var x:float=rng.randf_range(6.7,18.3)*SIDES[i%2]
-  if over_bridge(d) or _loop_open(d,4.):continue
+  var x:float=rng.randf_range(5.96,6.6)*SIDES[i%2]
+  if over_bridge(d) or _vista(d) or _loop_open(d,4.) or _near_station(d):continue
+  if place==MILL and absf(x)<14. and (absf(d-27.)<7. or absf(d-63.)<7.):continue
+  if place==CONVOY and d<39. and x*river_edge>0. and absf(x)<12.:continue
+  if absf(d-world.branch_start-12.)<18. and absf(x)<10.:continue
   var p=_site(d,x)
   if p.y<world.position_at(d).y-1.6:continue
   var yaw=rng.randf()*TAU
   var h=rng.randf_range(3.1,7.3)
   if chapter in [0,1,4,5,8]:
-   if chapter==1:h*=1.75
+   if chapter==1:h*=1.25
    if chapter==8:h*=.87
    _tree(p,h,yaw,i)
   elif chapter==3:
@@ -618,8 +793,8 @@ func _edges()->void:
  for i in range(group_count):
   var d=rng.randf_range(0.0,length_m)
   if over_bridge(d):continue
-  var x:float=rng.randf_range(2.15,7.4)*SIDES[i%2]
-  if absf(x)<4.96 and absf(world.bypass(d,1))>.2:continue
+  var x:float=rng.randf_range(2.15,6.3)*SIDES[i%2]
+  if absf(x)<6.5 and absf(d-world.branch_start-12.)<14.:continue
   var p=_site(d,x)
   var h=rng.randf_range(.11,.47)
   var yaw=rng.randf()*TAU
@@ -681,27 +856,143 @@ func _mill(p:Vector3,yaw:float,d:float)->void:
  rotor.multimesh=mm;rotor.material_override=stone_mat;rotor.position=p;rotor.rotation.y=yaw
  rotor.set_meta("distance",d);rotor.visibility_range_end=110;rotor.custom_aabb=AABB(Vector3(-3,-3,-.6),Vector3(6,6,1.2))
  add_child(rotor);rotors.append(rotor)
+# Silhouettes propres aux lieux du récit, assemblées en lots existants.
+# Les portiques restent à plus de six mètres au-dessus de la voie.
+func _foundation(p:Vector3,yaw:float,radius:float)->void:
+ var height=maxf(.1,p.y-basin_y+1.)
+ _put("pillar",p-Vector3.UP*height,Vector3(radius,height,radius),palette[2],yaw)
+
+func _district_landmarks()->void:
+ var origin:float=world.branch_start
+ var accent=palette[8]
+ var stone=palette[2]
+ var timber=palette[5]
+ var warm=palette[7]
+ match place:
+  PASSAGE:
+   # Galerie à claire-voie. Les six travées suivent la courbe du relief.
+   for i in 7:
+    var d=14.+6.*i
+    if _vista(d) or over_bridge(d):continue
+    var c:Vector3=world.position_at(d)
+    var right:Vector3=world.right_at(d)
+    var yaw:float=world.heading_at(d)
+    var height=7.8+.6*cos(i*.9)
+    for side in SIDES:
+     var post=c+right*side*6.2
+     var knee=post+Vector3.UP*(height-1.6)
+     var ridge=c+right*side*3.6+Vector3.UP*height
+     _beam(post-Vector3.UP*2.,knee,.70,stone)
+     _beam(knee,ridge,.65,timber)
+     _put("box",knee-right*side*.4,Vector3(.32,.54,.42),warm if i%3==2 else accent,yaw,1)
+    _put("box",c+Vector3.UP*height,Vector3(8.1,.43,6.6),stone,yaw)
+    _put("box",c+Vector3.UP*(height-.24),Vector3(6.6,.08,.19),accent,yaw,1)
+  QUARRY:
+   for i in 13:
+    var d=11.+4.7*i
+    var sign_x:float=SIDES[i%2]
+    var p=_side_pos(d,10.*sign_x)-Vector3.UP*2.
+    var yaw:float=world.heading_at(d)
+    if not _clear_lane(p,5.6):continue
+    _foundation(p,yaw,2.4)
+    var h=7.+4.3*sin(.68*i)
+    if chapter==0:
+     _put("cliff",p,Vector3(3.2,h,4.),stone,yaw)
+     _put("rock",p+Vector3.UP*h*.92,Vector3(1.9,.52,1.8),palette[1],yaw)
+    else:_crystals(p,h,accent if i%3 else warm,yaw)
+  RAVINE:
+   # Câbles du grand viaduc, avec suspentes de longueurs différentes.
+   for side in SIDES:
+    var previous=Vector3.ZERO
+    for i in 15:
+     var t=i/14.
+     var d=lerpf(14.,origin-7.,t)
+     var root:Vector3=world.position_at(d)+world.right_at(d)*DECK*side
+     var tip=root+Vector3.UP*(1.9+7.*pow(2.*t-1.,2.))
+     _beam(root-Vector3.UP*.13,tip,.45 if i in [0,14] else .067,stone)
+     if i:_beam(previous,tip,.15,timber)
+     if i in [0,14]:_put("quartz",tip,Vector3(.51,1.38,.51),accent,0.,1)
+     previous=tip
+  RINGS,LANTERNS,SIGNALS:
+   for i in (5 if place==RINGS else 9):
+    var d=15.+i*(11. if place==RINGS else 6.)
+    var c:Vector3=world.position_at(d)
+    var side:Vector3=world.right_at(d)*SIDES[i%2]
+    var yaw:float=world.heading_at(d)
+    var h=4.+1.9*sin(i*1.1)
+    if place==RINGS:
+     _put("loop",c+Vector3.UP,Vector3.ONE*6.8,stone,yaw,0,PI*.5)
+     _put("loop",c+Vector3.UP,Vector3.ONE*6.5,warm if i==2 else accent,yaw,1,PI*.5)
+    elif place==LANTERNS:
+     for j in 4:
+      var p=c+side*(4.5+.25*j)+Vector3.UP*(h+.53*j)
+      _put("rock",p,Vector3(.31,.44,.28),warm if j%2 else accent,yaw,1)
+      _put("box",p+Vector3.UP*.33,Vector3(.46,.13,.46),timber,yaw)
+    else:
+     var post=c+side*5.7
+     _foundation(post,yaw,.18)
+     _beam(post,post+Vector3.UP*h,.33,stone)
+     _put("loop",post+Vector3.UP*h,Vector3.ONE*1.34,accent,yaw,1,PI*.5)
+     _put("rock",post+Vector3.UP*h,Vector3.ONE*.44,warm,yaw,1)
+  CONVOY:
+   for i in 5:
+    var d=10.+i*5.6
+    var p=_side_pos(d,7.3*river_edge)
+    var yaw:float=world.heading_at(d)
+    _foundation(p-Vector3.UP*.15,yaw,1.3)
+    _put("box",p-Vector3.UP*1.29,Vector3(3.4,2.4,5.6),stone,yaw)
+    _put("box",p+Vector3.UP*1.1,Vector3(2.5,1.46,4.6),timber,yaw)
+    _put("box",p+Vector3.UP*1.84,Vector3(2.66,.19,4.74),accent,yaw)
+    _put("rock",p+Vector3.UP*2.06,Vector3(1.15,.85,1.79),palette[6] if chapter==1 else palette[1],yaw)
+    for j in [-1.,1.]:
+     _put("box",p+Vector3.UP*1.1+Vector3.BACK.rotated(Vector3.UP,yaw)*j*1.23,Vector3(2.59,1.52,.23),stone,yaw)
+  GEYSERS,FOUNDRY,TOWERS,ARENA:
+   for i in (3 if place==GEYSERS else 2):
+    var d=22.+i*16. if place==GEYSERS else (14.+i*39. if place!=ARENA else length_m-62.+i*31.)
+    if absf(d-origin-12.)<21.:continue
+    for side in SIDES:
+     var p=_side_pos(d,side*9.5)-Vector3.UP*1.9
+     var yaw:float=world.heading_at(d)
+     _foundation(p,yaw,1.55 if place!=GEYSERS else 1.4)
+     if place==GEYSERS:
+      _put("pillar",p,Vector3(1.4,2.1,1.4),stone,yaw)
+      _put("quartz",p+Vector3.UP*1.68,Vector3(.7,8.+4.*sin(i+side),.7),accent,yaw,3)
+     elif place==ARENA:
+      _put("pillar",p,Vector3(1.5,9.,1.5),stone,yaw)
+      _put("pillar",p+Vector3.UP*8.74,Vector3(1.68,.22,1.68),warm,yaw,1)
+      _put("quartz",p+Vector3.UP*9.,Vector3(.8,2.7,.8),accent,yaw,1)
+     else:_tower(p,9.+i*4.,yaw,place==FOUNDRY)
+  MILL:
+   for i in 2:
+    var d=27.+i*36.
+    var yaw:float=world.heading_at(d)
+    var p=_side_pos(d,SIDES[i]*9.7)
+    p.y-=1.3
+    _foundation(p,yaw,1.65)
+    _tower(p,6.7,yaw,false)
+    _mill(p+Vector3.UP*5.2+Vector3.FORWARD.rotated(Vector3.UP,yaw)*1.92,yaw,d)
+
 func _landmarks()->void:
- # Each district has a different silhouette visible before, during and after a turn.
- var count=ceili(length_m/43.0)
- for i in range(count):
-  var d=clampf(17.0+i*43.0+sin(phase+i)*4.0,12.0,length_m-7.0)
+ _district_landmarks()
+ # Préserver des trouées dans le décor et l’approche des aiguillages.
+ var count=4 if place in [GROVE,WATER] else 2 if place in [QUAY,DEPOT,PRAIRIE] else 1
+ for i in count:
+  var d=length_m*(i+.33+.12*sin(phase+i))/count
+  if count==1:d=length_m-41.
+  if place==ARENA or _vista(d) or over_bridge(d) or _near_station(d) or absf(d-world.branch_start-12.)<23.:continue
   if _loop_open(d,24. if chapter==2 else 6.):continue
   var sign_x:float=SIDES[(i+absi(route))%2];var heading:float=world.heading_at(d)
   var side:Vector3=world.right_at(d)
-  var p=_site(d,sign_x*8.6)
+  var p=_site(d,sign_x*6.3)
   var center:Vector3=world.position_at(d)
   var h=rng.randf_range(6.8,11.8)
   match chapter:
    0:
-    if i%3==0:
-     _tower(p,6.7,heading,false)
-     var wing=p+Vector3.UP*5.2+Vector3(0,0,-1.92).rotated(Vector3.UP,heading)
-     _mill(wing,heading,d)
-    else:
-     _tree(p,h,heading,i*9+2)
-     _tree(p+Vector3(.91,.03,3.8)*sign_x,h*.76,heading,i*9+3)
+    if place!=QUARRY and not over_bridge(d) and p.y>=center.y-1.6:
+     _tree(p,h*.8,heading,i*9+2)
+     _tree(_site(d+4.,sign_x*6.2),h*.63,heading,i*9+3)
    1:
+    h=maxf(9.0,h)
     for s in SIDES:
      var a=center+side*6.6*s;var b=center+side*4.4*s+Vector3.UP*h*.73;var c=center+Vector3.UP*h*.89
      _beam(a-Vector3.UP,b,1.55,palette[5]);_beam(b,c,1.41,palette[5])
@@ -721,6 +1012,8 @@ func _landmarks()->void:
     _crystals(p,7.7,palette[8],heading)
    3:
     var volcano=_side_pos(d,sign_x*29.0)
+    if not _clear_lane(volcano,15.):continue
+    _foundation(volcano,heading,8.)
     _put("peak",volcano,Vector3(11,h*1.65,11),palette[2],heading)
     for j in range(5):
      var v=Vector3.RIGHT.rotated(Vector3.UP,j*TAU/5)
@@ -729,7 +1022,8 @@ func _landmarks()->void:
      _beam(start,knee,.47,palette[8],3);_beam(knee,volcano+v*9.5+Vector3.UP*2.1,.68,palette[9],1)
     _put("rock",volcano+Vector3.UP*h*1.59,Vector3(2.43,.57,2.48),palette[8],heading,3)
    4:
-    var reef=p+Vector3.UP*(7.5+h*.35)
+    var reef=_side_pos(d,sign_x*15.)+Vector3.UP*(7.5+h*.35)
+    if not _clear_lane(reef,7.):continue
     _put("spire",reef,Vector3(5,6.2,5),palette[2],heading,0,PI)
     _put("rock",reef+Vector3.UP*.55,Vector3(5.5,1.35,5.4),palette[6],heading)
     _crystals(reef+Vector3.UP*1.2,4.1,palette[8],heading)
@@ -745,12 +1039,15 @@ func _landmarks()->void:
       _put("box",start+Vector3.DOWN*.36-side*s*.62,Vector3(.62,.67,.054),Color("#e23651") if j%2==0 else Color("#ffb433"),heading)
    6:
     var island=_side_pos(d,sign_x*17.0)+Vector3.UP*(3.5+sin(phase+i)*4.0)
+    if not _clear_lane(island,9.):continue
     _put("spire",island,Vector3(6.7,12.7,6.7),palette[2],heading,0,PI)
     _put("pillar",island,Vector3(6.55,.65,6.55),palette[1],heading)
     _tower(island+Vector3.UP*.65,h*1.34,heading,false)
     _tower(island+side*3.1+Vector3.UP*.65,h*.82,heading,false)
     _put("loop",island,Vector3.ONE*7.0,palette[8],heading,1,.11)
    7:
+    p.y=maxf(center.y-1.8,p.y)
+    _foundation(p,heading,1.84)
     _tower(p,h,heading,true)
     var a=center+side*6.2;var b=center-side*6.2
     for q in [a,b]:
@@ -813,7 +1110,7 @@ func _distant_range()->void:
   var t=TAU*float(k)/float(count)
   var crest=.72+.21*sin(t*9.+phase)+.14*cos(t*17.+chapter*2.7)+jagged*sin(t*43.+phase)
   if chapter in [3,7]:crest=floorf(crest*6.)/6.+.12
-  var h=gain*crest*.79
+  var h=gain*crest*.79*crest_scale
   var p=Vector3(sin(t),0,cos(t))
   var side=Vector3(p.z,0,-p.x)
   var width=6.*sin(t*16.+phase)
@@ -837,7 +1134,7 @@ func _skyline()->void:
  sky_dial=Node3D.new();sky_dial.name="Firmament";add_child(sky_dial)
  _distant_range()
  var luna=SphereMesh.new();luna.radius=1;luna.height=2;luna.radial_segments=36;luna.rings=18
- var moon=MeshInstance3D.new();moon.mesh=luna;moon.position=Vector3(24.0,29.0,135.0)
+ var moon=MeshInstance3D.new();moon.mesh=luna;moon.position=Vector3(47.*cos(phase),25.+13.*sin(phase),135.0)
  moon.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
  var orb=_mat("""shader_type spatial;
  render_mode unshaded, fog_disabled;
@@ -883,14 +1180,37 @@ func _skyline()->void:
    stars.set_instance_transform(i,Transform3D(Basis().scaled(Vector3.ONE*rng.randf_range(.076,.29)),base))
   var st=MultiMeshInstance3D.new();st.multimesh=stars;st.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
   var sm=StandardMaterial3D.new();sm.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED;sm.disable_fog=true;sm.albedo_color=Color("#f4fdff");st.material_override=sm;sky_dial.add_child(st)
+# La faune choisit ses cibles à 9 m autour de son habitat. Les rives
+# sont parfois plus courtes. Conserver chaque groupe sur sa berge.
+func _habitats()->void:
+ var fauna=world.get("fauna")
+ if not is_instance_valid(fauna):return
+ for e in fauna.creatures:
+  if habitat_time<0.:
+   var home:float=e.home
+   var best=INF
+   for i in range(4,int(length_m)-3):
+    if absf(i-home)>=best or _depth(i-2.)>0. or _depth(i+2.)>0.:continue
+    e.home=float(i);best=absf(i-home)
+   e.home_side=clampf(e.home_side,-5.95,5.95)
+   e.d=e.home;e.side=e.home_side
+   e.target_d=e.home;e.target_side=e.home_side
+   fauna._place(e,0.)
+  e.target_side=clampf(e.target_side,-6.,6.)
+  for v in spans:
+   if e.home<v.x:e.target_d=minf(e.target_d,v.x-v.y-2.5)
+   else:e.target_d=maxf(e.target_d,v.x+v.y+2.5)
+ habitat_time=clock+.25
+
 func tick(dt:float,distance:float)->void:
  if not is_instance_valid(world):return
  clock+=dt
+ if clock>=habitat_time:_habitats()
  var p:Vector3=world.position_at(distance)
  if is_instance_valid(sky_dial):sky_dial.position=p
  if is_instance_valid(near_cloud):near_cloud.position.x=sin(clock*.041)*18.0
  for rotor in rotors:
-  if absf(float(rotor.get_meta("distance"))-distance)<126.0:rotor.rotation.z=.51+clock*.61
+  if absf(float(rotor.get_meta("distance"))-distance)<126.0:rotor.rotation.z=.51+clock*(-.74 if chapter==0 else .61)
  if is_instance_valid(debris):
   debris.position=p
   debris.visible=profile!=3

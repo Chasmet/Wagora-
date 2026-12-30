@@ -1,12 +1,19 @@
-# WAGORA 0.4.0 — Tests de régression
+# WAGORA 0.6.1 — Contrôles sous Godot 4.8
 
-Godot 4.8, moteur Compatibility. Exécuter avec un répertoire XDG_DATA_HOME temporaire dont le chemin contient "saves" : ces tests écrivent de fausses sauvegardes. Ne jamais les exécuter avec les vraies sauvegardes du joueur.
+Les tests créent des parties fictives. Utiliser un dossier de données temporaire, depuis la racine du projet.
 
-- plan.gd : planification déterministe sur 10 chapitres / 80 secteurs.
-- full.gd : simulation du parcours complet, accélérateurs, bifurcations, boucles, boss et sauvegardes.
-- mechanics.gd : migration des données 0.3.5, achats, freinage, vitesse, dégâts, récompenses, reprises.
-- render.gd : inspection visuelle réelle ; QA_CAPTURE_DIR doit pointer vers un dossier temporaire.
-- Les tests audio existants de qa/stability restent applicables : le moteur audio Ogg n'a pas été modifié.
-- Le test de simulation n'est pas un test sur Android physique.
+```bash
+set -eu
+for test in plan relief camera switches mechanics transitions equipment layout full
+do
+  XDG_DATA_HOME="$(mktemp -d)/saves" godot --headless --path . -s res://qa/adventure/$test.gd -- --test --android-safe-test --require-voices
+done
+```
 
-Exemple : XDG_DATA_HOME=/tmp/wagora-qa/saves godot --headless --path . -s res://qa/adventure/mechanics.gd -- --test --android-safe-test
+- **plan** compare les virages, les tracés en miroir, les obstacles et la migration des sauvegardes.
+- **relief** vérifie le métrage et les raccordements. WAGORA_MAPS peut désigner un fichier JSON de sortie pour les plans.
+- **camera** balaie les angles de vue dans les pentes et les lacets.
+- **switches** simule les commandes tactiles simultanées et la reprise avant et pendant une bifurcation.
+- **mechanics**, **equipment**, **transitions** et **layout** vérifient la conduite, l'inventaire, les changements de scène et les commandes en portrait.
+- **full** parcourt les dix chapitres avec les combats et les cinématiques. Le temps simulé suppose une réponse immédiate, sans attente ni pause.
+- **render** nécessite un affichage graphique et un dossier QA_CAPTURE_DIR. Le rendu et la fluidité sur téléphone restent à contrôler séparément.

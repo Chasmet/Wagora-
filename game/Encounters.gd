@@ -28,7 +28,7 @@ var _mirror:=1.0
 
 func prepare(w,ch:int,sector:int)->void:
  world=w;chapter=ch;hide()
- if not sector in [0,2,5,SPECIAL[ch]]:return
+ if sector!=SPECIAL[ch]:return
  _rng.seed=38417+ch*173+sector*101
  _mirror=1.0 if (sector+ch)%2 else -1.0
  # Une scène de 5 m de large sur la première ligne droite, après les

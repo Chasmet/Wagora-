@@ -17,13 +17,27 @@ var side=Vector3.RIGHT
 var front=Vector3.BACK
 var light_color:Color
 var local_h=0.0
+var relief=preload("res://game/Heights.gd").new()
+# L'abscisse de sauvegarde reste mesurée sur le plan. Le compteur, les
+# distances d'alerte et le déplacement intègrent aussi la pente du rail.
+var meters=PackedFloat32Array()
+const RATE=4
 func prepare(segments:Array,total:float,ch:int,sector:int)->void:
+ relief.configure(ch,sector,Route.fork_at(ch,sector,total),total,sector in SCHEDULE[ch])
+ meters.resize(ceili(total*RATE)+1)
+ var previous=relief.sample(0)
+ var distance=0.0
+ for i in range(1,meters.size()):
+  var altitude=relief.sample(float(i)/RATE)
+  distance+=Vector2(1.0/RATE,altitude-previous).length()
+  meters[i]=distance
+  previous=altitude
  if sector not in SCHEDULE[ch]:return
  # Trois rails droits réservés par Route.layout, après la bifurcation.
  index=segments.size()-6
  mid=float(segments[index].start)+4.0
  var seg=segments[index]
- var start:Vector3=segments[index-1].p
+ var start:Vector3=segments[index-1].p+Vector3.UP*relief.sample(mid)
  side=Vector3.RIGHT.rotated(Vector3.UP,seg.angle)
  front=Vector3.BACK.rotated(Vector3.UP,seg.angle)
  var mirror=1.0 if (ch+sector)%2==0 else -1.0
@@ -43,12 +57,17 @@ func prepare(segments:Array,total:float,ch:int,sector:int)->void:
   coords.append(p);lengths.append(length)
  extra=length-24.0
 func contains(d:float)->bool:return index>=0 and absf(mid-d)<=12.0
+func measured(d:float)->float:
+ var i=clampi(floori(d*RATE),0,meters.size()-2)
+ return lerpf(meters[i],meters[i+1],d*RATE-i)
 func physical(d:float)->float:
- return d+extra*clampf((d-mid+12.0)/24.0,0,1)
+ return measured(d)+extra*clampf((d-mid+12.0)/24.0,0,1)
 func advance(d:float,ds:float)->float:
- if index<0 or d>mid+12 or d+ds<mid-12:return d+ds
- var s=physical(d)+ds
- return s-extra*clampf((s-mid+12.0)/length,0,1)
+ if ds<=0:return d
+ var next=physical(d)+ds
+ if index>=0:next-=extra*clampf((next-measured(mid-12.0))/length,0,1)
+ var i=clampi(meters.bsearch(next),1,meters.size()-1)
+ return (i-1+(next-meters[i-1])/(meters[i]-meters[i-1]))/RATE
 func point(d:float)->Vector3:
  var m=clampf((d-mid+12)*length/24.0,0,length)
  var i=clampi(lengths.bsearch(m),1,STEPS)
@@ -68,8 +87,8 @@ func build(w)->void:
   var end=mid-12+24.0*(i+1)/slices
   var a=point(d);var b=point(end);var base=frame((d+end)/2.0)
   var p=(a+b)*0.5
-  for x in [-0.73,0.73]:
-   beams.append(Transform3D(base.scaled_local(Vector3(0.147,0.18,a.distance_to(b)+0.04)),p+base.x*x))
+  for x in [-.55,.55]:
+   beams.append(Transform3D(base.scaled_local(Vector3(.19,.2,a.distance_to(b)+0.04)),p+base.x*x))
    lights.append(Transform3D(base.scaled_local(Vector3(0.052,0.055,a.distance_to(b)+0.035)),p+base.x*(x*1.08)+base.y*0.093))
    if i%4==0:lights.append(Transform3D(base.scaled_local(Vector3(0.15,0.095,0.15)),p+base.x*(x*1.51)-base.y*0.105))
   if i%2==0:ties.append(Transform3D(base.scaled_local(Vector3(2.28,0.16,0.32)),p-base.y*0.16))

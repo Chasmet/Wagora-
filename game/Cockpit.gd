@@ -1,5 +1,6 @@
 extends Control
 ## Portrait rail cockpit. All geometry is in the same design space as the hit tests.
+signal track_requested(side:int)
 signal jump_requested()
 signal brake_requested()
 signal attack_requested()
@@ -7,6 +8,9 @@ signal interact_requested()
 
 const NOMINAL_WIDTH := 540.0
 const STICK := 4
+const SWITCH_TOUCH := 5
+const LEFT_AREA := Rect2(12,65,251,79)
+const RIGHT_AREA := Rect2(277,65,251,79)
 const NONE := -100
 const MOUSE := -2
 const LABELS := ["Sauter", "Freiner", "Attaquer", "Agir"]
@@ -137,8 +141,10 @@ func _notification(what:int) -> void:
   clear_input()
 
 func sync(data:Dictionary) -> void:
+ var switched:bool=data.get("junction",false)!=_data.get("junction",false) or data.get("choice",0)!=_data.get("choice",0)
  _data = data.duplicate()
- if low_overhead:_pending_redraw=true
+ if switched:queue_redraw()
+ elif low_overhead:_pending_redraw=true
  else:queue_redraw()
 
 func _key_held(key:int) -> bool:
@@ -172,16 +178,26 @@ func _handle_key(event:InputEventKey) -> bool:
  else:_keys.erase(k)
  _compute()
  if action>=0 and newly_pressed:_trigger(action)
+ if newly_pressed and k in [KEY_LEFT,KEY_A,KEY_Q,KEY_RIGHT,KEY_D] and _data.get("junction",false):
+  track_requested.emit(1 if k in [KEY_LEFT,KEY_A,KEY_Q] else -1)
  return true
 
 func _move_stick(p:Vector2) -> void:
  var v := (p-_base)/maxf(1.0,_pad_r*0.55)
  var magnitude := clampf((v.length()-0.115)/0.885,0.0,1.0)
+ var old:=_axis.x
  _axis = v.normalized()*magnitude
  _compute()
+ # Même un geste relâché entre deux images est pris en compte.
+ if _data.get("junction",false) and absf(_axis.x)>=.38 and (absf(old)<.38 or old*_axis.x<0):
+  track_requested.emit(1 if _axis.x<0 else -1)
 
 func _touch_down(id:int, p:Vector2) -> bool:
  if _fingers.has(id):return true
+ if _data.get("junction",false) and (LEFT_AREA.has_point(p) or RIGHT_AREA.has_point(p)):
+  _fingers[id]=SWITCH_TOUCH
+  track_requested.emit(1 if LEFT_AREA.has_point(p) else -1)
+  return true
  if _stick_id==NONE and p.distance_to(_base)<=_pad_r*1.14:
   _stick_id=id
   _fingers[id]=STICK
@@ -324,12 +340,31 @@ func _meter(y:float,label:String,value:float,fg:Color) -> void:
   var x:=90.0+45.25*i
   draw_line(Vector2(x,y-4),Vector2(x,y+4),Color("#0923266a"),1.0,true)
 
+func _track_button(rect:Rect2,side:int)->void:
+ var chosen:=int(_data.get("choice",0))==side
+ var mint:=side==1
+ var accent:=MINT if mint else Color("#ffcf72")
+ var ink:=EDGE if chosen else accent
+ var c:=rect.get_center()
+ var bg:=Color("#134443") if mint else Color("#49351f")
+ _pill(rect.position.x,c.y,rect.size.x,rect.size.y,CREAM if chosen else accent)
+ _pill(rect.position.x+2.5,c.y,rect.size.x-5,rect.size.y-5,accent if chosen else bg)
+ var head:=c-Vector2(87*side,0)
+ var dir:=Vector2(-side,0)
+ draw_line(head-dir*14,head+dir*14,ink,5.0,true)
+ draw_polyline(PackedVector2Array([head+Vector2(0,-14),head+dir*14,head+Vector2(0,14)]),ink,5.0,true)
+ var title_pos:=c+Vector2(side*17,-13)
+ _text("GAUCHE" if mint else "DROITE",title_pos,171,24,ink,true,HORIZONTAL_ALIGNMENT_CENTER)
+ _text("Réparer +28" if mint else "Trésor +12",title_pos+Vector2(0,28),173,19,EDGE if chosen else CREAM,false,HORIZONTAL_ALIGNMENT_CENTER)
+
 func _status() -> void:
  _meter(18,"Kovi",float(_data.get("hp",100)),Color("#7af0b2"))
  _meter(40,"Nim",float(_data.get("energy",100)),Color("#cbadff"))
  for x in [295,425]:
   draw_line(Vector2(x,13),Vector2(x,46),Color("#82a6a55a"),1.0,true)
- if bool(_data.get("foot",false)):
+ if _data.get("junction",false):
+  _text(str(_data.objective),Vector2(359,29),121,17,CREAM,true,HORIZONTAL_ALIGNMENT_CENTER,13)
+ elif bool(_data.get("foot",false)):
   _text("À pied",Vector2(360,29),113,22,CREAM,true,HORIZONTAL_ALIGNMENT_CENTER)
  else:
   _text(str(roundi(float(_data.get("speed",0.0)))),Vector2(362,28),58,30,MINT if float(_data.get("boost",0.0))>0 else CREAM,true,HORIZONTAL_ALIGNMENT_RIGHT)
@@ -341,19 +376,25 @@ func _status() -> void:
  _diamond(coin,2.1,3.8,Color("#99632c"))
  _text(str(int(_data.get("coins",0))),Vector2(470,29),57,19,CREAM,true)
  var top:=57.0
- draw_line(Vector2(15,top),Vector2(525,top),Color("#315457"),2.0)
- var extent:=clampf(float(_data.get("progress",0.0)),0,1)
- var end:=Vector2(15.0+510.0*extent,top)
- draw_line(Vector2(15,top),end,Color("#71e4c3"),2.0)
- _diamond(end,4.0,3.6,MINT)
+ var circuit:=clampi(int(_data.get("sector",1)),1,8)
+ for i in 8:
+  var x:=15.0+64.0*i
+  var progress:=clampf(float(_data.get("leg_progress",0)),0,1) if i==circuit-1 else (1.0 if i<circuit-1 else 0.0)
+  _pill(x,top,58,4,Color("#385d60"))
+  _pill(x,top,58*progress,4,MINT)
+  if i==circuit-1:_diamond(Vector2(x+58*progress,top),4.0,5.0,CREAM)
  _diamond(Vector2(525,top),5.0,6.0,Color("#ffb26b"))
+ if _data.get("junction",false):
+  _track_button(LEFT_AREA,1)
+  _track_button(RIGHT_AREA,-1)
+  return
  _text(str(_data.get("weapon","Gardien")),Vector2(18,73),220,15,Color("#ffcf8b"),true)
  if _data.get("duel",false):
   draw_rect(Rect2(250,66,270,13),Color("#622b37"))
   draw_rect(Rect2(250,66,270*float(_data.enemy_hp),13),Color("#ff7659"))
- else:_text(("%.2f km"%float(_data.get("boss_km",0))).replace(".",","),Vector2(522,73),185,19,CREAM,true,HORIZONTAL_ALIGNMENT_RIGHT)
- _text("CH. %02d   ·   %s"%[int(_data.get("chapter",1)),str(_data.get("title",""))],Vector2(18,96),370,14,GOLD,true)
- _text("Secteur %d/8"%clampi(int(_data.get("sector",1)),1,8),Vector2(522,96),128,14,LIGHT,false,HORIZONTAL_ALIGNMENT_RIGHT)
+ else:_text(("Boss à %.2f km"%float(_data.get("boss_km",0))).replace(".",","),Vector2(522,73),185,19,CREAM,true,HORIZONTAL_ALIGNMENT_RIGHT)
+ _text("CH. %02d   ·   %s"%[int(_data.get("chapter",1)),str(_data.get("place",_data.get("title","")))],Vector2(18,96),370,14,GOLD,true)
+ _text("Circuit %d/8"%circuit,Vector2(522,96),128,17,MINT,false,HORIZONTAL_ALIGNMENT_RIGHT)
  _text(str(_data.get("objective","")),Vector2(18,117),504,19,CREAM,true,HORIZONTAL_ALIGNMENT_LEFT,14)
  _text(str(_data.get("hint","")),Vector2(18,138),504,15,MINT if bool(_data.get("action_ready",false)) else LIGHT,false,HORIZONTAL_ALIGNMENT_LEFT,12)
 
